@@ -191,9 +191,14 @@ export function slideLength(cabinet: Cabinet): Length | null {
   return fitting.length > 0 ? fitting[fitting.length - 1]! : null;
 }
 
-/** The depth of the drawer boxes in a cabinet. */
+/**
+ * The depth of the drawer boxes in a cabinet: the depth set by hand, never
+ * deeper than the case, or else the longest stock slide that fits.
+ */
 export function drawerDepth(cabinet: Cabinet): Length {
-  return slideLength(cabinet) ?? cabinet.depth - cabinet.build.backThickness - cabinet.build.drawerBackClearance;
+  const inside = cabinet.depth - cabinet.build.backThickness;
+  if (cabinet.drawerDepth !== null) return Math.min(cabinet.drawerDepth, inside);
+  return slideLength(cabinet) ?? inside - cabinet.build.drawerBackClearance;
 }
 
 function isLength(value: unknown): value is Length {

@@ -1088,6 +1088,14 @@ kbd {
   font-size: 16px;
 }
 
+.field.field-row select {
+  width: 132px;
+}
+
+.drawer-sizes {
+  margin-top: 6px;
+}
+
 .front-actions {
   display: flex;
 }

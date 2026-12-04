@@ -5,12 +5,15 @@ import {
   cabinetBox,
   changeOpenings,
   createCabinet,
+  drawerWidth,
   isFrontBoard,
   mostShelves,
   parseCabinet,
   resizeCabinet,
+  resizeDrawers,
   smallestSize,
   turnCabinet,
+  withPartMaterial,
   type Cabinet,
   type CabinetKind,
 } from './cabinet';
@@ -254,5 +257,62 @@ describe('fronts in the editor', () => {
     expect(modelBoards(document, false).some((board) => board.name === 'Drawer side')).toBe(true);
     const pieces = buildCutList(document).reduce((sum, group) => sum + group.pieces, 0);
     expect(pieces).toBe(15);
+  });
+});
+
+describe('materials and drawer sizes', () => {
+  it('makes fronts, drawer boxes, and the back from their own materials, and the rest from the case', () => {
+    let made = withPartMaterial(cabinet(), 'fronts', 'mdf');
+    made = withPartMaterial(made, 'drawers', 'hardwood');
+    made = withPartMaterial(made, 'back', 'hardboard');
+    const material = (key: string) => part(cabinetBoards(made), key).materialId;
+    expect(material('door-2')).toBe('mdf');
+    expect(material('drawer-1-front')).toBe('mdf');
+    expect(material('drawer-1-side-left')).toBe('hardwood');
+    expect(material('drawer-1-bottom')).toBe('hardwood');
+    expect(material('back')).toBe('hardboard');
+    expect(material('side-left')).toBe('plywood');
+    // Setting a part back to the case's material forgets it.
+    expect(withPartMaterial(made, 'fronts', 'plywood').partMaterials).toEqual({ drawers: 'hardwood', back: 'hardboard' });
+    expect(withPartMaterial(made, 'fronts', null).partMaterials.fronts).toBeUndefined();
+  });
+
+  it('reads part materials back from a save, dropping ones that are gone', () => {
+    const made = withPartMaterial(withPartMaterial(cabinet(), 'fronts', 'mdf'), 'back', 'gone');
+    const saved = JSON.parse(JSON.stringify(made)) as unknown;
+    expect(parseCabinet(saved, new Set(['plywood', 'mdf']), 'plywood')?.partMaterials).toEqual({ fronts: 'mdf' });
+  });
+
+  it('takes a drawer box width as the room left for slides, which it keeps as the cabinet changes width', () => {
+    expect(drawerWidth(cabinet())).toBe(inch(21, 1, 2));
+    const narrower = resizeDrawers(cabinet(), { width: inch(21) })!;
+    expect(narrower.build.slideClearance).toBe(inch(0, 3, 4));
+    expect(part(cabinetBoards(narrower), 'drawer-1-bottom').size[0]).toBe(inch(21));
+    expect(drawerWidth(resizeCabinet(narrower, { width: inch(30) })!)).toBe(inch(27));
+    expect(resizeDrawers(cabinet(), { width: inch(23) })).toBeNull();
+    expect(resizeDrawers(cabinet(), { width: inch(1) })).toBeNull();
+  });
+
+  it('takes a drawer box depth, or goes back to the longest slide that fits', () => {
+    const shallow = resizeDrawers(cabinet(), { depth: inch(18) })!;
+    expect(drawerDepth(shallow)).toBe(inch(18));
+    expect(part(cabinetBoards(shallow), 'drawer-1-side-left').size[1]).toBe(inch(18));
+    expect(drawerDepth(resizeDrawers(shallow, { depth: null })!)).toBe(inch(22));
+    expect(resizeDrawers(cabinet(), { depth: inch(24) })).toBeNull();
+    // A cabinet made shallower never leaves a drawer sticking out the back.
+    expect(drawerDepth(resizeCabinet(shallow, { depth: inch(12) })!)).toBe(inch(11, 3, 4));
+  });
+
+  it('changes materials and drawer sizes in the editor as one undo step each', () => {
+    const editor = new Editor();
+    const base = editor.placeCabinet([0, 0, 0])!;
+    expect(editor.setCabinetPartMaterial([base.id], 'drawers', 'hardwood')).toBe(true);
+    expect(editor.getState().undoLabel).toBe('Change material');
+    expect(editor.resizeCabinetDrawers([base.id], { width: inch(21), depth: inch(20) })).toBe(true);
+    expect(editor.getState().undoLabel).toBe('Resize drawers');
+    expect(editor.resizeCabinetDrawers([base.id], { width: inch(21) })).toBe(false);
+    expect(editor.resizeCabinetDrawers([base.id], { depth: inch(40) })).toBe(false);
+    editor.undo();
+    expect(editor.getState().document.cabinets[0]!.drawerDepth).toBeNull();
   });
 });

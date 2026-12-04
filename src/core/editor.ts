@@ -5,9 +5,12 @@ import {
   createCabinet,
   nextCabinetName,
   resizeCabinet,
+  resizeDrawers,
+  withPartMaterial,
   type Cabinet,
   type CabinetKind,
   type CabinetSize,
+  type PartGroup,
 } from './cabinet';
 import type { Opening } from './openings';
 import {
@@ -379,6 +382,27 @@ export class Editor {
     return this.changeCabinets(ids, 'Change material', (cabinet) =>
       cabinet.materialId === id ? cabinet : { ...cabinet, materialId: id },
     );
+  }
+
+  /** Makes one kind of part in cabinets, such as the drawer boxes, from another material. Null goes back to the case. */
+  setCabinetPartMaterial(ids: Iterable<string>, group: PartGroup, materialId: string | null): boolean {
+    const id = materialId === null ? null : findMaterial(this.state.document.materials, materialId).id;
+    return this.changeCabinets(ids, 'Change material', (cabinet) => withPartMaterial(cabinet, group, id));
+  }
+
+  /** Resizes the drawer boxes of cabinets. When any of them could not take the size, none change. */
+  resizeCabinetDrawers(ids: Iterable<string>, change: { width?: Length; depth?: Length | null }): boolean {
+    const wanted = new Set(ids);
+    const resized = new Map<string, Cabinet>();
+    for (const cabinet of this.state.document.cabinets) {
+      if (!wanted.has(cabinet.id)) continue;
+      const next = resizeDrawers(cabinet, change);
+      if (!next) return false;
+      if (next.build.slideClearance !== cabinet.build.slideClearance || next.drawerDepth !== cabinet.drawerDepth) {
+        resized.set(cabinet.id, next);
+      }
+    }
+    return this.changeCabinets(resized.keys(), 'Resize drawers', (cabinet) => resized.get(cabinet.id) ?? cabinet);
   }
 
   /**

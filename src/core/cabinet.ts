@@ -71,6 +71,13 @@ export interface CabinetBuild {
   drawerBackClearance: Length;
 }
 
+/** The kinds of part in a cabinet that can be made of something other than the case. */
+export type PartGroup = 'fronts' | 'drawers' | 'back';
+
+export const PART_GROUPS: readonly PartGroup[] = ['fronts', 'drawers', 'back'];
+
+export const PART_GROUP_NAMES: Record<PartGroup, string> = { fronts: 'Fronts', drawers: 'Drawer boxes', back: 'Back' };
+
 export interface Cabinet {
   id: string;
   name: string;
@@ -92,7 +99,12 @@ export interface Cabinet {
   shelves: number;
   /** The rows of the front, top to bottom. */
   openings: readonly Opening[];
+  /** What the case is made of, and every part not given a material of its own. */
   materialId: string;
+  /** Materials for kinds of part that differ from the case. A kind left out follows the case. */
+  partMaterials: Readonly<Partial<Record<PartGroup, string>>>;
+  /** Depth of the drawer boxes, or null for the longest stock slide that fits. */
+  drawerDepth: Length | null;
   build: CabinetBuild;
 }
 
@@ -198,6 +210,8 @@ export function createCabinet(
     shelves: usual.shelves,
     openings: presetOpenings(USUAL_FRONT[kind], system),
     materialId: stock.materialId,
+    partMaterials: {},
+    drawerDepth: null,
     build,
   };
   // Stock far from the usual can leave the usual sizes too small. Grow them just enough.
@@ -308,6 +322,8 @@ interface Part {
   grain: Axis;
   /** The banded edges, before the cabinet is turned. */
   banding: readonly FaceIndex[];
+  /** The kind of part, when it can have a material of its own. */
+  group?: PartGroup;
 }
 
 /** The boards of a cabinet standing at the origin, unturned: x to the right, y toward the back, z up. */
@@ -329,9 +345,10 @@ function parts(cabinet: Cabinet): Part[] {
     thicknessAxis: Axis,
     grain: Axis,
     banded: boolean | readonly FaceIndex[],
+    group?: PartGroup,
   ) => {
     const banding = banded === true ? [FRONT] : banded === false ? [] : banded;
-    if (size[0] > 0 && size[1] > 0 && size[2] > 0) list.push({ key, name, min, size, thicknessAxis, grain, banding });
+    if (size[0] > 0 && size[1] > 0 && size[2] > 0) list.push({ key, name, min, size, thicknessAxis, grain, banding, group });
   };
 
   add('side-left', 'Side', [0, front, 0], [t, caseDepth, height], 0, 2, true);
@@ -347,7 +364,7 @@ function parts(cabinet: Cabinet): Part[] {
     add('top', 'Top', [t, front, top], [inner, caseDepth, t], 2, 0, true);
   }
 
-  add('back', 'Back', [0, -backThickness, toeKick], [width, backThickness, height - toeKick], 1, 2, false);
+  add('back', 'Back', [0, -backThickness, toeKick], [width, backThickness, height - toeKick], 1, 2, false, 'back');
 
   if (toeKick > 0) {
     // In a cabinet too shallow for the setback, the toe kick sits flush with the front.
@@ -385,25 +402,25 @@ function parts(cabinet: Cabinet): Part[] {
     if (row.opening.kind === 'doors') {
       const span = width - 2 * half;
       if (doorCount(row.opening, cabinet) === 1) {
-        add(`door-${n}`, 'Door', [half, faceFront, row.low], [span, t, height], 1, 2, ALL_AROUND);
+        add(`door-${n}`, 'Door', [half, faceFront, row.low], [span, t, height], 1, 2, ALL_AROUND, 'fronts');
       } else {
         const left = Math.floor((span - reveal) / 2);
-        add(`door-${n}-left`, 'Door', [half, faceFront, row.low], [left, t, height], 1, 2, ALL_AROUND);
-        add(`door-${n}-right`, 'Door', [half + left + reveal, faceFront, row.low], [span - reveal - left, t, height], 1, 2, ALL_AROUND);
+        add(`door-${n}-left`, 'Door', [half, faceFront, row.low], [left, t, height], 1, 2, ALL_AROUND, 'fronts');
+        add(`door-${n}-right`, 'Door', [half + left + reveal, faceFront, row.low], [span - reveal - left, t, height], 1, 2, ALL_AROUND, 'fronts');
       }
     } else if (row.opening.kind === 'drawer') {
-      add(`drawer-${n}-front`, 'Drawer front', [half, faceFront, row.low], [width - 2 * half, t, height], 1, 0, ALL_AROUND);
+      add(`drawer-${n}-front`, 'Drawer front', [half, faceFront, row.low], [width - 2 * half, t, height], 1, 0, ALL_AROUND, 'fronts');
       // The box sits centered in the space behind its front, with slide room each side.
       const boxHeight = row.insideHigh - row.insideLow - drawerHeadroom;
       if (boxHeight <= bt || boxWidth <= 2 * dt) return;
       const x = t + slideClearance;
       const z = row.insideLow + Math.round(drawerHeadroom / 2);
       const wall = boxHeight - bt;
-      add(`drawer-${n}-bottom`, 'Drawer bottom', [x, front, z], [boxWidth, boxDepth, bt], 2, 1, false);
-      add(`drawer-${n}-side-left`, 'Drawer side', [x, front, z + bt], [dt, boxDepth, wall], 0, 1, false);
-      add(`drawer-${n}-side-right`, 'Drawer side', [x + boxWidth - dt, front, z + bt], [dt, boxDepth, wall], 0, 1, false);
-      add(`drawer-${n}-end-front`, 'Drawer end', [x + dt, front, z + bt], [boxWidth - 2 * dt, dt, wall], 1, 0, false);
-      add(`drawer-${n}-end-back`, 'Drawer end', [x + dt, front + boxDepth - dt, z + bt], [boxWidth - 2 * dt, dt, wall], 1, 0, false);
+      add(`drawer-${n}-bottom`, 'Drawer bottom', [x, front, z], [boxWidth, boxDepth, bt], 2, 1, false, 'drawers');
+      add(`drawer-${n}-side-left`, 'Drawer side', [x, front, z + bt], [dt, boxDepth, wall], 0, 1, false, 'drawers');
+      add(`drawer-${n}-side-right`, 'Drawer side', [x + boxWidth - dt, front, z + bt], [dt, boxDepth, wall], 0, 1, false, 'drawers');
+      add(`drawer-${n}-end-front`, 'Drawer end', [x + dt, front, z + bt], [boxWidth - 2 * dt, dt, wall], 1, 0, false, 'drawers');
+      add(`drawer-${n}-end-back`, 'Drawer end', [x + dt, front + boxDepth - dt, z + bt], [boxWidth - 2 * dt, dt, wall], 1, 0, false, 'drawers');
     }
   });
   return list;
@@ -435,7 +452,7 @@ export function ownerId(boardId: string): string {
 export function cabinetBoards(cabinet: Cabinet): readonly Board[] {
   const cached = boardCache.get(cabinet);
   if (cached) return cached;
-  const { position, turns, materialId } = cabinet;
+  const { position, turns, materialId, partMaterials } = cabinet;
   const boards = parts(cabinet).map((part) => {
     const placed: Board = {
       id: `${cabinet.id}/${part.key}`,
@@ -443,7 +460,7 @@ export function cabinetBoards(cabinet: Cabinet): readonly Board[] {
       min: [position[0] + part.min[0], position[1] + part.min[1], position[2] + part.min[2]],
       size: part.size,
       thicknessAxis: part.thicknessAxis,
-      materialId,
+      materialId: (part.group && partMaterials[part.group]) ?? materialId,
       grain: part.grain,
       banding: part.banding.length > 0 ? part.banding : undefined,
       cabinetId: cabinet.id,
@@ -534,6 +551,60 @@ function isLength(value: unknown, least: number): value is Length {
   return Number.isSafeInteger(value) && (value as number) >= least;
 }
 
+function parsePartMaterials(value: unknown, materialIds: ReadonlySet<string>): Partial<Record<PartGroup, string>> {
+  const result: Partial<Record<PartGroup, string>> = {};
+  if (!value || typeof value !== 'object') return result;
+  const raw = value as Record<string, unknown>;
+  for (const group of PART_GROUPS) {
+    const id = raw[group];
+    // A material that is gone falls back to the case.
+    if (typeof id === 'string' && materialIds.has(id)) result[group] = id;
+  }
+  return result;
+}
+
+/** A cabinet with one kind of part made of another material, or of the case again when null. */
+export function withPartMaterial(cabinet: Cabinet, group: PartGroup, materialId: string | null): Cabinet {
+  const current = cabinet.partMaterials[group] ?? null;
+  const next = materialId === cabinet.materialId ? null : materialId;
+  if (current === next) return cabinet;
+  const partMaterials = { ...cabinet.partMaterials };
+  if (next === null) delete partMaterials[group];
+  else partMaterials[group] = next;
+  return { ...cabinet, partMaterials };
+}
+
+/** The outside width of the drawer boxes: the opening less the room for slides on each side. */
+export function drawerWidth(cabinet: Cabinet): Length {
+  return cabinet.width - 2 * cabinet.build.thickness - 2 * cabinet.build.slideClearance;
+}
+
+/**
+ * A cabinet with its drawer boxes resized, or null when they would not fit.
+ * A width sets the room left for slides each side, so the boxes keep that
+ * room when the cabinet changes width. A null depth goes back to the longest
+ * stock slide that fits.
+ */
+export function resizeDrawers(cabinet: Cabinet, change: { width?: Length; depth?: Length | null }): Cabinet | null {
+  let next = cabinet;
+  if (change.width !== undefined) {
+    const opening = cabinet.width - 2 * cabinet.build.thickness;
+    const room = opening - change.width;
+    if (!Number.isSafeInteger(change.width) || room < 0) return null;
+    if (change.width < 2 * cabinet.build.drawerThickness + SMALLEST_OPENING) return null;
+    next = { ...next, build: { ...next.build, slideClearance: Math.round(room / 2) } };
+  }
+  if (change.depth !== undefined) {
+    const depth = change.depth;
+    if (depth !== null) {
+      if (!Number.isSafeInteger(depth) || depth < 2 * cabinet.build.drawerThickness + SMALLEST_OPENING) return null;
+      if (depth > cabinet.depth - cabinet.build.backThickness) return null;
+    }
+    next = { ...next, drawerDepth: depth };
+  }
+  return next;
+}
+
 /** Checks a saved cabinet. Returns null for anything that could not be built. */
 export function parseCabinet(value: unknown, materialIds: ReadonlySet<string>, fallbackMaterialId: string): Cabinet | null {
   if (!value || typeof value !== 'object') return null;
@@ -569,6 +640,8 @@ export function parseCabinet(value: unknown, materialIds: ReadonlySet<string>, f
     toeKick: raw.toeKick,
     shelves: raw.shelves,
     materialId: typeof raw.materialId === 'string' && materialIds.has(raw.materialId) ? raw.materialId : fallbackMaterialId,
+    partMaterials: parsePartMaterials(raw.partMaterials, materialIds),
+    drawerDepth: isLength(raw.drawerDepth, 1) ? raw.drawerDepth : null,
     build: {
       thickness: build.thickness,
       backThickness: build.backThickness,

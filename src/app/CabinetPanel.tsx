@@ -1,4 +1,11 @@
-import { CABINET_KIND_NAMES, mostShelves, type Cabinet } from '../core/cabinet';
+import {
+  CABINET_KIND_NAMES,
+  PART_GROUPS,
+  PART_GROUP_NAMES,
+  drawerWidth,
+  mostShelves,
+  type Cabinet,
+} from '../core/cabinet';
 import type { Editor } from '../core/editor';
 import { allMaterials, type Material } from '../core/materials';
 import {
@@ -7,6 +14,7 @@ import {
   frontHeights,
   matchingPreset,
   presetOpenings,
+  drawerDepth,
   slideLength,
   type FrontPreset,
   type Opening,
@@ -106,25 +114,53 @@ export function CabinetPanel({ editor, cabinets, materials, units }: CabinetPane
 
       <FrontsSection editor={editor} cabinets={cabinets} units={units} />
 
-      <label className="field">
-        <span>Material</span>
-        <select
-          aria-label="Material"
-          value={materialId ?? ''}
-          onChange={(event) => editor.setCabinetMaterial(ids, event.target.value)}
-        >
-          {materialId === null && (
-            <option value="" disabled>
-              Several
-            </option>
-          )}
-          {allMaterials(materials).map((material) => (
-            <option key={material.id} value={material.id}>
-              {material.name}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="field size-fields" role="group" aria-label="Materials">
+        <span>Materials</span>
+        <label className="field field-row">
+          <span>Case</span>
+          <select
+            aria-label="Material"
+            value={materialId ?? ''}
+            onChange={(event) => editor.setCabinetMaterial(ids, event.target.value)}
+          >
+            {materialId === null && (
+              <option value="" disabled>
+                Several
+              </option>
+            )}
+            {allMaterials(materials).map((material) => (
+              <option key={material.id} value={material.id}>
+                {material.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {PART_GROUPS.map((group) => {
+          const own = shared(cabinets, (cabinet) => cabinet.partMaterials[group] ?? '');
+          return (
+            <label key={group} className="field field-row">
+              <span>{PART_GROUP_NAMES[group]}</span>
+              <select
+                aria-label={`${PART_GROUP_NAMES[group]} material`}
+                value={own ?? 'several'}
+                onChange={(event) => editor.setCabinetPartMaterial(ids, group, event.target.value || null)}
+              >
+                {own === null && (
+                  <option value="several" disabled>
+                    Several
+                  </option>
+                )}
+                <option value="">Same as case</option>
+                {allMaterials(materials).map((material) => (
+                  <option key={material.id} value={material.id}>
+                    {material.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          );
+        })}
+      </div>
 
       <div className="field">
         <button type="button" className="quiet-button unlock-button" onClick={() => editor.unlockCabinets(ids)}>
@@ -197,6 +233,60 @@ function FrontsSection({ editor, cabinets, units }: FrontsSectionProps) {
         ))}
       </select>
       {one && <FrontRows cabinet={one} units={units} onChange={set} />}
+      {cabinets.some((cabinet) => cabinet.openings.some((row) => row.kind === 'drawer')) && (
+        <DrawerSizes editor={editor} cabinets={cabinets} units={units} />
+      )}
+    </div>
+  );
+}
+
+/** The outside width and depth of the drawer boxes. An empty depth goes back to the longest slide that fits. */
+function DrawerSizes({ editor, cabinets, units }: FrontsSectionProps) {
+  const ids = cabinets.map((cabinet) => cabinet.id);
+  const key = ids.join(' ');
+  const width = shared(cabinets, drawerWidth);
+  const depth = shared(cabinets, drawerDepth);
+  const auto = cabinets.every((cabinet) => cabinet.drawerDepth === null);
+  const slide = shared(cabinets, slideLength);
+  return (
+    <div className="size-fields drawer-sizes" role="group" aria-label="Drawer boxes">
+      <label className="field field-row">
+        <span>Box width</span>
+        <CommitField
+          key={key}
+          label="Drawer box width"
+          value={width === null ? '' : formatLength(width, units)}
+          placeholder={width === null ? 'Several' : undefined}
+          onCommit={(text) => {
+            const length = parseLength(text, units.system);
+            if (length !== null) editor.resizeCabinetDrawers(ids, { width: length });
+          }}
+        />
+      </label>
+      <label className="field field-row">
+        <span>Box depth</span>
+        <CommitField
+          key={key}
+          label="Drawer box depth"
+          value={auto || depth === null ? '' : formatLength(depth, units)}
+          placeholder={depth === null ? 'Several' : `${formatLength(depth, units)} auto`}
+          onCommit={(text) => {
+            const trimmed = text.trim().toLowerCase();
+            if (trimmed === '' || trimmed.startsWith('auto')) {
+              editor.resizeCabinetDrawers(ids, { depth: null });
+              return;
+            }
+            const length = parseLength(text, units.system);
+            if (length !== null) editor.resizeCabinetDrawers(ids, { depth: length });
+          }}
+        />
+      </label>
+      <span className="inspector-note">
+        The width leaves {formatLength(Math.round((cabinets[0]!.build.slideClearance)), units)} each side for slides
+        and keeps that room as the cabinet changes width.{' '}
+        {auto && slide !== null ? `The depth fits ${formatLength(slide, units)} slides. ` : ''}
+        Leave the depth empty for the longest slide that fits.
+      </span>
     </div>
   );
 }
@@ -211,9 +301,7 @@ interface FrontRowsProps {
 function FrontRows({ cabinet, units, onChange }: FrontRowsProps) {
   const rows = cabinet.openings;
   const heights = frontHeights(cabinet);
-  const slide = slideLength(cabinet);
   const change = (index: number, row: Opening) => onChange(rows.map((other, at) => (at === index ? row : other)));
-  const drawers = rows.some((row) => row.kind === 'drawer');
 
   return (
     <>
@@ -275,7 +363,6 @@ function FrontRows({ cabinet, units, onChange }: FrontRowsProps) {
       </div>
       <span className="inspector-note">
         Rows run top to bottom. Leave a height empty to share what is left.
-        {drawers && (slide ? ` Drawers take ${formatLength(slide, units)} slides.` : ' Too shallow for stock slides.')}
       </span>
     </>
   );
