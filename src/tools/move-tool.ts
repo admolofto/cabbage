@@ -117,7 +117,7 @@ export class MoveTool implements Tool {
       this.finish(this.moving);
     } else {
       const { document } = this.editor.getState();
-      const snap = findSnap(modelBoards(document), pointer.view, undefined, document.guides);
+      const snap = findSnap(modelBoards(document, this.editor.getState().showFronts), pointer.view, undefined, document.guides);
       if (!snap) return;
       const picked = pickToEdit(this.editor, pointer, snap);
       if (pickedCount(picked) === 0) return;
@@ -253,7 +253,7 @@ export class MoveTool implements Tool {
 
   private hoverAt(pointer: ToolPointer): void {
     const { document } = this.editor.getState();
-    const snap = findSnap(modelBoards(document), pointer.view, undefined, document.guides);
+    const snap = findSnap(modelBoards(document, this.editor.getState().showFronts), pointer.view, undefined, document.guides);
     this.marker = markerFor(snap);
     // With nothing selected, show what a click would pick up.
     const selected = pickedCount(selectedPicked(this.editor)) > 0;
@@ -266,7 +266,7 @@ export class MoveTool implements Tool {
     const { view } = pointer;
     // Boards being moved are left out, so they never snap to themselves. Copies leave the originals in place.
     const ids = new Set(pickedSolids(moving.picked).map((board) => board.id));
-    const solids = modelBoards(document);
+    const solids = modelBoards(document, this.editor.getState().showFronts);
     const others = moving.copy ? solids : solids.filter((board) => !ids.has(board.id));
 
     // Holding Shift keeps the axis the movement is already following.

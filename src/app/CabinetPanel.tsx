@@ -1,6 +1,16 @@
 import { CABINET_KIND_NAMES, mostShelves, type Cabinet } from '../core/cabinet';
 import type { Editor } from '../core/editor';
 import { allMaterials, type Material } from '../core/materials';
+import {
+  FRONT_PRESETS,
+  MOST_OPENINGS,
+  frontHeights,
+  matchingPreset,
+  presetOpenings,
+  slideLength,
+  type FrontPreset,
+  type Opening,
+} from '../core/openings';
 import { parseLength } from '../core/parse-length';
 import { formatLength, type UnitSettings } from '../core/units';
 import { CommitField, shared } from './Inspector';
@@ -94,6 +104,8 @@ export function CabinetPanel({ editor, cabinets, materials, units }: CabinetPane
         </div>
       </div>
 
+      <FrontsSection editor={editor} cabinets={cabinets} units={units} />
+
       <label className="field">
         <span>Material</span>
         <select
@@ -123,5 +135,148 @@ export function CabinetPanel({ editor, cabinets, materials, units }: CabinetPane
         </span>
       </div>
     </aside>
+  );
+}
+
+/** What a row is, as one choice: doors with how many, a drawer, or open. */
+type RowChoice = 'doors-auto' | 'doors-1' | 'doors-2' | 'drawer' | 'open';
+
+const ROW_CHOICES: readonly { id: RowChoice; label: string }[] = [
+  { id: 'doors-auto', label: 'Doors' },
+  { id: 'doors-1', label: 'One door' },
+  { id: 'doors-2', label: 'Pair of doors' },
+  { id: 'drawer', label: 'Drawer' },
+  { id: 'open', label: 'Open' },
+];
+
+function rowChoice(row: Opening): RowChoice {
+  return row.kind === 'doors' ? `doors-${row.doors}` : row.kind;
+}
+
+function withChoice(row: Opening, choice: RowChoice): Opening {
+  if (choice === 'drawer' || choice === 'open') return { ...row, kind: choice, doors: 'auto' };
+  const doors = choice === 'doors-1' ? 1 : choice === 'doors-2' ? 2 : 'auto';
+  return { ...row, kind: 'doors', doors };
+}
+
+const sameRows = (a: readonly Opening[], b: readonly Opening[]) => JSON.stringify(a) === JSON.stringify(b);
+
+interface FrontsSectionProps {
+  editor: Editor;
+  cabinets: readonly Cabinet[];
+  units: UnitSettings;
+}
+
+/**
+ * The doors and drawers of the selected cabinets: a preset for any number of
+ * them, and the rows one by one when a single cabinet is selected.
+ */
+function FrontsSection({ editor, cabinets, units }: FrontsSectionProps) {
+  const ids = cabinets.map((cabinet) => cabinet.id);
+  const first = cabinets[0]!;
+  const one = cabinets.length === 1 ? first : null;
+  const same = cabinets.every((cabinet) => sameRows(cabinet.openings, first.openings));
+  const preset = same ? matchingPreset(first.openings, units.system) : null;
+  const set = (openings: readonly Opening[]) => editor.setCabinetOpenings(ids, openings);
+
+  return (
+    <div className="field fronts" role="group" aria-label="Doors and drawers">
+      <span>Doors and drawers</span>
+      <select
+        aria-label="Front layout"
+        value={preset ?? ''}
+        onChange={(event) => set(presetOpenings(event.target.value as FrontPreset, units.system))}
+      >
+        <option value="" disabled>
+          {same ? 'Custom' : 'Several'}
+        </option>
+        {FRONT_PRESETS.map(({ id, label }) => (
+          <option key={id} value={id}>
+            {label}
+          </option>
+        ))}
+      </select>
+      {one && <FrontRows cabinet={one} units={units} onChange={set} />}
+    </div>
+  );
+}
+
+interface FrontRowsProps {
+  cabinet: Cabinet;
+  units: UnitSettings;
+  onChange: (openings: readonly Opening[]) => boolean;
+}
+
+/** Each row of one cabinet's front, top to bottom, with its height. An empty height shares what is left. */
+function FrontRows({ cabinet, units, onChange }: FrontRowsProps) {
+  const rows = cabinet.openings;
+  const heights = frontHeights(cabinet);
+  const slide = slideLength(cabinet);
+  const change = (index: number, row: Opening) => onChange(rows.map((other, at) => (at === index ? row : other)));
+  const drawers = rows.some((row) => row.kind === 'drawer');
+
+  return (
+    <>
+      <ol className="front-rows">
+        {rows.map((row, index) => {
+          const computed = heights?.[index];
+          const auto = computed === undefined ? 'Auto' : formatLength(computed, units);
+          return (
+            <li key={`${cabinet.id} ${index}`} className="front-row">
+              <select
+                aria-label={`Row ${index + 1}`}
+                value={rowChoice(row)}
+                onChange={(event) => change(index, withChoice(row, event.target.value as RowChoice))}
+              >
+                {ROW_CHOICES.map(({ id, label }) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <CommitField
+                key={`${cabinet.id} ${index} ${rows.length}`}
+                label={`Row ${index + 1} height`}
+                value={row.height === null ? '' : formatLength(row.height, units)}
+                placeholder={auto}
+                onCommit={(text) => {
+                  const trimmed = text.trim().toLowerCase();
+                  if (trimmed === '' || trimmed.startsWith('auto')) {
+                    change(index, { ...row, height: null });
+                    return;
+                  }
+                  const length = parseLength(text, units.system);
+                  if (length !== null) change(index, { ...row, height: length });
+                }}
+              />
+              <button
+                type="button"
+                className="icon-button row-remove"
+                aria-label={`Remove row ${index + 1}`}
+                title="Remove row"
+                disabled={rows.length === 1}
+                onClick={() => onChange(rows.filter((_, at) => at !== index))}
+              >
+                ×
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+      <div className="front-actions">
+        <button
+          type="button"
+          className="quiet-button"
+          disabled={rows.length >= MOST_OPENINGS}
+          onClick={() => onChange([{ kind: 'drawer', height: null, doors: 'auto' }, ...rows])}
+        >
+          Add a drawer on top
+        </button>
+      </div>
+      <span className="inspector-note">
+        Rows run top to bottom. Leave a height empty to share what is left.
+        {drawers && (slide ? ` Drawers take ${formatLength(slide, units)} slides.` : ' Too shallow for stock slides.')}
+      </span>
+    </>
   );
 }

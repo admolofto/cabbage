@@ -285,3 +285,14 @@ Tested in `edit-tools.test.ts` unless a note says otherwise.
 - When a cabinet gets wider, should the ones beside it move over?
 - Is a mixed selection of boards and cabinets worth a panel of its own? It has
   none now.
+- Are a 1/8" reveal, full overlay fronts, and 1/2" drawer boxes with 1/4"
+  bottoms nailed underneath how you build? Drawer boxes are an inch shorter
+  than the space behind their front and 1/2" narrower each side for
+  side-mount slides.
+- Should drawer boxes be cut from their own material, such as Baltic birch,
+  rather than the cabinet's?
+- Is a pair of doors the right choice above 24" wide, and does a single door
+  need a hinge side yet?
+- Should a typed drawer height be the front, as it is now, or the box?
+- Is D a good key for hiding the fronts, and should they hide on their own
+  while a cabinet is selected?

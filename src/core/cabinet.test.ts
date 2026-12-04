@@ -28,6 +28,7 @@ import {
 } from './document';
 import { Editor } from './editor';
 import { defaultStock } from './materials';
+import { presetOpenings } from './openings';
 import { addCopies, pickedIn, pickedLabel } from './picked';
 import { DEFAULT_UNIT_SETTINGS, formatLength, inchFraction, mm } from './units';
 import type { Vec3L } from './vec';
@@ -37,8 +38,10 @@ const T = inch(0, 3, 4);
 const BACK = inch(0, 1, 4);
 const FRONT = faceIndex(1, -1);
 
+/** A cabinet with an open front, so the case alone can be looked at. Fronts have tests of their own. */
 function cabinet(kind: CabinetKind = 'base', more: Partial<Cabinet> = {}): Cabinet {
-  return { ...createCabinet('c1', 'Base 1', kind, 'imperial', defaultStock('imperial')), ...more };
+  const made = createCabinet('c1', 'Base 1', kind, 'imperial', defaultStock('imperial'));
+  return { ...made, openings: presetOpenings('open', 'imperial'), ...more };
 }
 
 const part = (boards: readonly Board[], key: string) => boards.find((board) => board.id === `c1/${key}`)!;
@@ -307,7 +310,7 @@ describe('cabinets in a saved project', () => {
   it('saves cabinets as their sizes, not their boards, and reads them back the same', () => {
     const text = serializeDocument(stored());
     const saved = JSON.parse(text) as { version: number; boards: unknown[]; cabinets: unknown[] };
-    expect(saved.version).toBe(3);
+    expect(saved.version).toBe(4);
     expect(saved.boards).toEqual([]);
     expect(saved.cabinets).toHaveLength(2);
     expect(text).not.toContain('side-left');
@@ -362,7 +365,8 @@ describe('cabinets in the editor', () => {
     editor.undo();
     editor.undo();
     expect(editor.getState().document.cabinets.map((item) => item.name)).toEqual(['Base 1']);
-    expect(modelBoards(editor.getState().document)).toHaveLength(8);
+    // Eight case boards, a door, a drawer front, and the five boards of a drawer box.
+    expect(modelBoards(editor.getState().document)).toHaveLength(15);
   });
 
   it('makes new cabinets from the stock picked for new work', () => {
@@ -404,7 +408,7 @@ describe('cabinets in the editor', () => {
     expect(editor.unlockCabinets([base.id])).toBe(true);
     const { document, selection, undoLabel } = editor.getState();
     expect(document.cabinets).toEqual([]);
-    expect(document.boards).toHaveLength(8);
+    expect(document.boards).toHaveLength(15);
     expect(document.boards.map(({ name, min, size }) => ({ name, min, size }))).toEqual(
       before.map(({ name, min, size }) => ({ name, min, size })),
     );
@@ -415,7 +419,7 @@ describe('cabinets in the editor', () => {
     expect([...selection].sort()).toEqual(document.boards.map((board) => board.id).sort());
     expect(undoLabel).toBe('Unlock cabinet');
     // The plain boards save and open like any others.
-    expect(deserializeDocument(serializeDocument(document))?.boards).toHaveLength(8);
+    expect(deserializeDocument(serializeDocument(document))?.boards).toHaveLength(15);
     editor.undo();
     expect(editor.getState().document.cabinets).toHaveLength(1);
     expect(editor.getState().document.boards).toEqual([]);

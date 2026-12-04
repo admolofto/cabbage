@@ -1055,6 +1055,47 @@ kbd {
   font-weight: 600;
 }
 
+.front-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.front-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px 28px;
+  align-items: center;
+  gap: 4px;
+}
+
+.front-row select {
+  min-width: 0;
+}
+
+.front-row input[type='text'] {
+  width: 100%;
+  min-width: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.front-row .row-remove {
+  width: 28px;
+  height: 28px;
+  font-size: 16px;
+}
+
+.front-actions {
+  display: flex;
+}
+
+.front-actions .quiet-button {
+  padding: 0 6px;
+}
+
 .inspector-note {
   color: var(--ink-soft);
   font-size: 13px;

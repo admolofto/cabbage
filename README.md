@@ -26,9 +26,11 @@ The first usable version is a board modeler with a correct cut list:
 The second phase is parametric cabinets, where a few sizes make all the boards:
 
 5. **First cabinets.** Place base, wall, and tall cabinets, change their sizes,
-   toe kick, shelves, and material, and unlock one into plain boards. In
-   review.
-6. **Openings.** Shelves, dividers, doors, and drawers.
+   toe kick, shelves, and material, and unlock one into plain boards. Done.
+6. **Doors and drawers.** Rows of full overlay doors, drawers, and open
+   space on each cabinet, with drawer boxes sized for stock slides, and a
+   switch to hide the fronts and see inside. In review. Fixed dividers come
+   later.
 7. **Build styles.** Joinery, backs, and toe kick rules shared across cabinets.
 8. **Face frames.**
 
@@ -53,7 +55,7 @@ The code is layered so the parts that matter most can be tested without a
 browser:
 
 - `src/core` holds the model: exact units, boards, cabinets and the recipe
-  that turns one into boards, materials, guides, the document, undo history,
+  that turns one into boards, the rows of doors and drawers on a cabinet, materials, guides, the document, undo history,
   typed measurement parsing, the math for moving, pulling, and turning, the
   cut list, and the editor that ties them together.
 - `src/inference` decides what the cursor snaps to: corners, midpoints, edges,
