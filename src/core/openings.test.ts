@@ -13,7 +13,9 @@ import {
   resizeDrawers,
   smallestSize,
   turnCabinet,
+  partThickness,
   withPartMaterial,
+  withPartThickness,
   type Cabinet,
   type CabinetKind,
 } from './cabinet';
@@ -265,15 +267,16 @@ describe('materials and drawer sizes', () => {
     let made = withPartMaterial(cabinet(), 'fronts', 'mdf');
     made = withPartMaterial(made, 'drawers', 'hardwood');
     made = withPartMaterial(made, 'back', 'hardboard');
+    made = withPartMaterial(made, 'bottoms', 'mdf');
     const material = (key: string) => part(cabinetBoards(made), key).materialId;
     expect(material('door-2')).toBe('mdf');
     expect(material('drawer-1-front')).toBe('mdf');
     expect(material('drawer-1-side-left')).toBe('hardwood');
-    expect(material('drawer-1-bottom')).toBe('hardwood');
+    expect(material('drawer-1-bottom')).toBe('mdf');
     expect(material('back')).toBe('hardboard');
     expect(material('side-left')).toBe('plywood');
     // Setting a part back to the case's material forgets it.
-    expect(withPartMaterial(made, 'fronts', 'plywood').partMaterials).toEqual({ drawers: 'hardwood', back: 'hardboard' });
+    expect(withPartMaterial(made, 'fronts', 'plywood').partMaterials).toEqual({ drawers: 'hardwood', back: 'hardboard', bottoms: 'mdf' });
     expect(withPartMaterial(made, 'fronts', null).partMaterials.fronts).toBeUndefined();
   });
 
@@ -314,5 +317,34 @@ describe('materials and drawer sizes', () => {
     expect(editor.resizeCabinetDrawers([base.id], { depth: inch(40) })).toBe(false);
     editor.undo();
     expect(editor.getState().document.cabinets[0]!.drawerDepth).toBeNull();
+  });
+});
+
+describe('part thicknesses', () => {
+  it('gives fronts, drawer boxes, bottoms, the back, and the case their own thickness', () => {
+    let made = withPartThickness(cabinet(), 'fronts', inch(1))!;
+    made = withPartThickness(made, 'drawers', inch(0, 5, 8))!;
+    made = withPartThickness(made, 'bottoms', inch(0, 1, 2))!;
+    made = withPartThickness(made, 'back', inch(0, 1, 2))!;
+    const boards = cabinetBoards(made);
+    // The door stands a full inch proud of the case.
+    expect(part(boards, 'door-2')).toMatchObject({ min: [inch(0, 1, 16), -inch(25), inch(4, 1, 16)], size: [inch(23, 7, 8), inch(1), inch(24, 1, 4)] });
+    expect(part(boards, 'drawer-1-side-left').size[0]).toBe(inch(0, 5, 8));
+    expect(part(boards, 'drawer-1-bottom').size[2]).toBe(inch(0, 1, 2));
+    expect(part(boards, 'back').size[1]).toBe(inch(0, 1, 2));
+    expect(partThickness(made, 'case')).toBe(T);
+    const thinCase = withPartThickness(made, 'case', inch(0, 5, 8))!;
+    expect(part(cabinetBoards(thinCase), 'side-left').size[0]).toBe(inch(0, 5, 8));
+    expect(part(cabinetBoards(thinCase), 'door-2').size[1]).toBe(inch(1));
+  });
+
+  it('turns down a thickness the cabinet could not be built with', () => {
+    expect(withPartThickness(cabinet(), 'case', inch(12))).toBeNull();
+    expect(withPartThickness(cabinet(), 'fronts', 0)).toBeNull();
+    const editor = new Editor();
+    const base = editor.placeCabinet([0, 0, 0])!;
+    expect(editor.setCabinetPartThickness([base.id], 'fronts', inch(1))).toBe(true);
+    expect(editor.getState().undoLabel).toBe('Change thickness');
+    expect(editor.setCabinetPartThickness([base.id], 'fronts', inch(1))).toBe(false);
   });
 });

@@ -48,6 +48,8 @@ export const CABINET_KIND_NAMES: Record<CabinetKind, string> = { base: 'Base', w
 export interface CabinetBuild {
   /** Thickness of the sides, bottom, top, shelves, and toe kick. */
   thickness: Length;
+  /** Thickness of the doors and drawer fronts. */
+  frontThickness: Length;
   backThickness: Length;
   /** How far the toe kick board sits behind the front of the cabinet. */
   toeKickSetback: Length;
@@ -72,11 +74,39 @@ export interface CabinetBuild {
 }
 
 /** The kinds of part in a cabinet that can be made of something other than the case. */
-export type PartGroup = 'fronts' | 'drawers' | 'back';
+export type PartGroup = 'fronts' | 'drawers' | 'bottoms' | 'back';
 
-export const PART_GROUPS: readonly PartGroup[] = ['fronts', 'drawers', 'back'];
+export const PART_GROUPS: readonly PartGroup[] = ['fronts', 'drawers', 'bottoms', 'back'];
 
-export const PART_GROUP_NAMES: Record<PartGroup, string> = { fronts: 'Fronts', drawers: 'Drawer boxes', back: 'Back' };
+export const PART_GROUP_NAMES: Record<PartGroup, string> = {
+  fronts: 'Fronts',
+  drawers: 'Drawer boxes',
+  bottoms: 'Drawer bottoms',
+  back: 'Back',
+};
+
+/** Where the thickness of each kind of part is kept in a cabinet's build. */
+const THICKNESS_KEYS = {
+  case: 'thickness',
+  fronts: 'frontThickness',
+  drawers: 'drawerThickness',
+  bottoms: 'drawerBottomThickness',
+  back: 'backThickness',
+} as const satisfies Record<PartGroup | 'case', keyof CabinetBuild>;
+
+/** The thickness of one kind of part in a cabinet, or of the case. */
+export function partThickness(cabinet: Cabinet, group: PartGroup | 'case'): Length {
+  return cabinet.build[THICKNESS_KEYS[group]];
+}
+
+/** A cabinet with one kind of part, or the case, made of another thickness. Null when it could not be built. */
+export function withPartThickness(cabinet: Cabinet, group: PartGroup | 'case', thickness: Length): Cabinet | null {
+  if (!Number.isSafeInteger(thickness) || thickness <= 0) return null;
+  if (partThickness(cabinet, group) === thickness) return cabinet;
+  const next: Cabinet = { ...cabinet, build: { ...cabinet.build, [THICKNESS_KEYS[group]]: thickness } };
+  if (next.toeKick !== 0 && next.toeKick < smallestToeKick(next.build)) return null;
+  return resizeCabinet(next, {});
+}
 
 export interface Cabinet {
   id: string;
@@ -158,6 +188,7 @@ export function usualBuild(system: UnitSystem, thickness: Length): CabinetBuild 
   return system === 'imperial'
     ? {
         thickness,
+        frontThickness: thickness,
         backThickness,
         toeKickSetback: inchFraction(3),
         stretcherWidth: inchFraction(4),
@@ -172,6 +203,7 @@ export function usualBuild(system: UnitSystem, thickness: Length): CabinetBuild 
       }
     : {
         thickness,
+        frontThickness: thickness,
         backThickness,
         toeKickSetback: mm(75),
         stretcherWidth: mm(100),
@@ -392,7 +424,8 @@ function parts(cabinet: Cabinet): Part[] {
 
   // Doors and drawer fronts hang in front of the case, covering it but for half a reveal all round.
   const half = Math.round(reveal / 2);
-  const faceFront = front - t;
+  const ft = cabinet.build.frontThickness;
+  const faceFront = front - ft;
   const { drawerThickness: dt, drawerBottomThickness: bt, slideClearance, drawerHeadroom } = cabinet.build;
   const boxWidth = inner - 2 * slideClearance;
   const boxDepth = drawerDepth(cabinet);
@@ -402,21 +435,21 @@ function parts(cabinet: Cabinet): Part[] {
     if (row.opening.kind === 'doors') {
       const span = width - 2 * half;
       if (doorCount(row.opening, cabinet) === 1) {
-        add(`door-${n}`, 'Door', [half, faceFront, row.low], [span, t, height], 1, 2, ALL_AROUND, 'fronts');
+        add(`door-${n}`, 'Door', [half, faceFront, row.low], [span, ft, height], 1, 2, ALL_AROUND, 'fronts');
       } else {
         const left = Math.floor((span - reveal) / 2);
-        add(`door-${n}-left`, 'Door', [half, faceFront, row.low], [left, t, height], 1, 2, ALL_AROUND, 'fronts');
-        add(`door-${n}-right`, 'Door', [half + left + reveal, faceFront, row.low], [span - reveal - left, t, height], 1, 2, ALL_AROUND, 'fronts');
+        add(`door-${n}-left`, 'Door', [half, faceFront, row.low], [left, ft, height], 1, 2, ALL_AROUND, 'fronts');
+        add(`door-${n}-right`, 'Door', [half + left + reveal, faceFront, row.low], [span - reveal - left, ft, height], 1, 2, ALL_AROUND, 'fronts');
       }
     } else if (row.opening.kind === 'drawer') {
-      add(`drawer-${n}-front`, 'Drawer front', [half, faceFront, row.low], [width - 2 * half, t, height], 1, 0, ALL_AROUND, 'fronts');
+      add(`drawer-${n}-front`, 'Drawer front', [half, faceFront, row.low], [width - 2 * half, ft, height], 1, 0, ALL_AROUND, 'fronts');
       // The box sits centered in the space behind its front, with slide room each side.
       const boxHeight = row.insideHigh - row.insideLow - drawerHeadroom;
       if (boxHeight <= bt || boxWidth <= 2 * dt) return;
       const x = t + slideClearance;
       const z = row.insideLow + Math.round(drawerHeadroom / 2);
       const wall = boxHeight - bt;
-      add(`drawer-${n}-bottom`, 'Drawer bottom', [x, front, z], [boxWidth, boxDepth, bt], 2, 1, false, 'drawers');
+      add(`drawer-${n}-bottom`, 'Drawer bottom', [x, front, z], [boxWidth, boxDepth, bt], 2, 1, false, 'bottoms');
       add(`drawer-${n}-side-left`, 'Drawer side', [x, front, z + bt], [dt, boxDepth, wall], 0, 1, false, 'drawers');
       add(`drawer-${n}-side-right`, 'Drawer side', [x + boxWidth - dt, front, z + bt], [dt, boxDepth, wall], 0, 1, false, 'drawers');
       add(`drawer-${n}-end-front`, 'Drawer end', [x + dt, front, z + bt], [boxWidth - 2 * dt, dt, wall], 1, 0, false, 'drawers');
@@ -649,6 +682,7 @@ export function parseCabinet(value: unknown, materialIds: ReadonlySet<string>, f
       stretcherWidth: build.stretcherWidth,
       shelfGap: build.shelfGap,
       shelfSetback: build.shelfSetback,
+      frontThickness: allowance('frontThickness', 1),
       reveal: allowance('reveal', 0),
       drawerThickness: allowance('drawerThickness', 1),
       drawerBottomThickness: allowance('drawerBottomThickness', 1),

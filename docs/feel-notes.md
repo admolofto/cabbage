@@ -289,9 +289,9 @@ Tested in `edit-tools.test.ts` unless a note says otherwise.
   bottoms nailed underneath how you build? Drawer boxes are an inch shorter
   than the space behind their front and 1/2" narrower each side for
   side-mount slides.
-- Fronts, drawer boxes, and the back can each have their own material. Should
-  their thicknesses be set per cabinet too, or follow the stock picked for new
-  work?
+- Fronts, drawer boxes, drawer bottoms, and the back each have their own
+  material and thickness per cabinet. Should new cabinets remember the last
+  choices, the way new boards remember their stock?
 - A drawer box width sets the room left for slides, so a wider cabinet gets
   wider drawers. Is that right, or should a typed width stay put?
 - Is a pair of doors the right choice above 24" wide, and does a single door

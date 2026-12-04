@@ -7,6 +7,7 @@ import {
   resizeCabinet,
   resizeDrawers,
   withPartMaterial,
+  withPartThickness,
   type Cabinet,
   type CabinetKind,
   type CabinetSize,
@@ -388,6 +389,19 @@ export class Editor {
   setCabinetPartMaterial(ids: Iterable<string>, group: PartGroup, materialId: string | null): boolean {
     const id = materialId === null ? null : findMaterial(this.state.document.materials, materialId).id;
     return this.changeCabinets(ids, 'Change material', (cabinet) => withPartMaterial(cabinet, group, id));
+  }
+
+  /** Changes the thickness of one kind of part in cabinets, or of their cases. When any could not take it, none change. */
+  setCabinetPartThickness(ids: Iterable<string>, group: PartGroup | 'case', thickness: Length): boolean {
+    const wanted = new Set(ids);
+    const changed = new Map<string, Cabinet>();
+    for (const cabinet of this.state.document.cabinets) {
+      if (!wanted.has(cabinet.id)) continue;
+      const next = withPartThickness(cabinet, group, thickness);
+      if (!next) return false;
+      if (next !== cabinet) changed.set(cabinet.id, next);
+    }
+    return this.changeCabinets(changed.keys(), 'Change thickness', (cabinet) => changed.get(cabinet.id) ?? cabinet);
   }
 
   /** Resizes the drawer boxes of cabinets. When any of them could not take the size, none change. */

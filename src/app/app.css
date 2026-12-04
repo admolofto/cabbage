@@ -1092,6 +1092,26 @@ kbd {
   width: 132px;
 }
 
+.inspector.cabinet-panel {
+  width: min(316px, calc(100% - 24px));
+}
+
+.part-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 112px 72px;
+  align-items: center;
+  gap: 4px 4px;
+}
+
+.part-rows .part-name {
+  font-size: 13px;
+}
+
+.part-rows select {
+  min-width: 0;
+  width: 100%;
+}
+
 .drawer-sizes {
   margin-top: 6px;
 }

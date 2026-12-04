@@ -1,13 +1,16 @@
+import { Fragment } from 'react';
 import {
   CABINET_KIND_NAMES,
   PART_GROUPS,
   PART_GROUP_NAMES,
   drawerWidth,
   mostShelves,
+  partThickness,
   type Cabinet,
+  type PartGroup,
 } from '../core/cabinet';
 import type { Editor } from '../core/editor';
-import { allMaterials, type Material } from '../core/materials';
+import { THICKNESS_PRESETS, allMaterials, type Material } from '../core/materials';
 import {
   FRONT_PRESETS,
   MOST_OPENINGS,
@@ -53,7 +56,7 @@ export function CabinetPanel({ editor, cabinets, materials, units }: CabinetPane
   const room = cabinets.every((cabinet) => cabinet.shelves < mostShelves(cabinet));
 
   return (
-    <aside className="inspector" aria-label="Cabinet details">
+    <aside className="inspector cabinet-panel" aria-label="Cabinet details">
       <h2>{one ? `${CABINET_KIND_NAMES[one.kind]} cabinet` : `${cabinets.length} cabinets`}</h2>
 
       <label className="field">
@@ -114,10 +117,10 @@ export function CabinetPanel({ editor, cabinets, materials, units }: CabinetPane
 
       <FrontsSection editor={editor} cabinets={cabinets} units={units} />
 
-      <div className="field size-fields" role="group" aria-label="Materials">
-        <span>Materials</span>
-        <label className="field field-row">
-          <span>Case</span>
+      <div className="field" role="group" aria-label="Materials">
+        <span>Materials and thicknesses</span>
+        <div className="part-rows">
+          <span className="part-name">Case</span>
           <select
             aria-label="Material"
             value={materialId ?? ''}
@@ -134,32 +137,34 @@ export function CabinetPanel({ editor, cabinets, materials, units }: CabinetPane
               </option>
             ))}
           </select>
-        </label>
-        {PART_GROUPS.map((group) => {
-          const own = shared(cabinets, (cabinet) => cabinet.partMaterials[group] ?? '');
-          return (
-            <label key={group} className="field field-row">
-              <span>{PART_GROUP_NAMES[group]}</span>
-              <select
-                aria-label={`${PART_GROUP_NAMES[group]} material`}
-                value={own ?? 'several'}
-                onChange={(event) => editor.setCabinetPartMaterial(ids, group, event.target.value || null)}
-              >
-                {own === null && (
-                  <option value="several" disabled>
-                    Several
-                  </option>
-                )}
-                <option value="">Same as case</option>
-                {allMaterials(materials).map((material) => (
-                  <option key={material.id} value={material.id}>
-                    {material.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          );
-        })}
+          <ThicknessPicker editor={editor} cabinets={cabinets} group="case" units={units} />
+          {PART_GROUPS.map((group) => {
+            const own = shared(cabinets, (cabinet) => cabinet.partMaterials[group] ?? '');
+            return (
+              <Fragment key={group}>
+                <span className="part-name">{PART_GROUP_NAMES[group]}</span>
+                <select
+                  aria-label={`${PART_GROUP_NAMES[group]} material`}
+                  value={own ?? 'several'}
+                  onChange={(event) => editor.setCabinetPartMaterial(ids, group, event.target.value || null)}
+                >
+                  {own === null && (
+                    <option value="several" disabled>
+                      Several
+                    </option>
+                  )}
+                  <option value="">As case</option>
+                  {allMaterials(materials).map((material) => (
+                    <option key={material.id} value={material.id}>
+                      {material.name}
+                    </option>
+                  ))}
+                </select>
+                <ThicknessPicker editor={editor} cabinets={cabinets} group={group} units={units} />
+              </Fragment>
+            );
+          })}
+        </div>
       </div>
 
       <div className="field">
@@ -171,6 +176,41 @@ export function CabinetPanel({ editor, cabinets, materials, units }: CabinetPane
         </span>
       </div>
     </aside>
+  );
+}
+
+interface ThicknessPickerProps {
+  editor: Editor;
+  cabinets: readonly Cabinet[];
+  group: PartGroup | 'case';
+  units: UnitSettings;
+}
+
+/** The thickness of one kind of part, from the usual sheet thicknesses and any other already in use. */
+function ThicknessPicker({ editor, cabinets, group, units }: ThicknessPickerProps) {
+  const ids = cabinets.map((cabinet) => cabinet.id);
+  const value = shared(cabinets, (cabinet) => partThickness(cabinet, group));
+  const choices = [...new Set([...THICKNESS_PRESETS[units.system], ...cabinets.map((cabinet) => partThickness(cabinet, group))])].sort(
+    (a, b) => a - b,
+  );
+  const name = group === 'case' ? 'Case' : PART_GROUP_NAMES[group];
+  return (
+    <select
+      aria-label={`${name} thickness`}
+      value={value ?? ''}
+      onChange={(event) => editor.setCabinetPartThickness(ids, group, Number(event.target.value))}
+    >
+      {value === null && (
+        <option value="" disabled>
+          Several
+        </option>
+      )}
+      {choices.map((thickness) => (
+        <option key={thickness} value={thickness}>
+          {formatLength(thickness, units)}
+        </option>
+      ))}
+    </select>
   );
 }
 
