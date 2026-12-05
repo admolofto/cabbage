@@ -136,6 +136,8 @@ export interface Cabinet {
   /** Depth of the drawer boxes, or null for the longest stock slide that fits. */
   drawerDepth: Length | null;
   build: CabinetBuild;
+  /** The group, cabinet, or board this cabinet sits inside. Left out, it is at the top of the model. */
+  parentId?: string;
 }
 
 export interface CabinetSize {

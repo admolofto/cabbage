@@ -310,7 +310,7 @@ describe('cabinets in a saved project', () => {
   it('saves cabinets as their sizes, not their boards, and reads them back the same', () => {
     const text = serializeDocument(stored());
     const saved = JSON.parse(text) as { version: number; boards: unknown[]; cabinets: unknown[] };
-    expect(saved.version).toBe(4);
+    expect(saved.version).toBe(5);
     expect(saved.boards).toEqual([]);
     expect(saved.cabinets).toHaveLength(2);
     expect(text).not.toContain('side-left');
@@ -457,9 +457,9 @@ describe('copies of cabinets', () => {
   it('names edits after what they apply to', () => {
     const one = cabinet();
     const board = cabinetBoards(one)[0]!;
-    expect(pickedLabel('Move', { boards: [], cabinets: [one] })).toBe('Move cabinet');
-    expect(pickedLabel('Move', { boards: [], cabinets: [one, one] })).toBe('Move 2 cabinets');
-    expect(pickedLabel('Copy', { boards: [board], cabinets: [] })).toBe('Copy board');
-    expect(pickedLabel('Turn', { boards: [board, board], cabinets: [one] })).toBe('Turn 3 items');
+    expect(pickedLabel('Move', { boards: [], cabinets: [one], groups: [] })).toBe('Move cabinet');
+    expect(pickedLabel('Move', { boards: [], cabinets: [one, one], groups: [] })).toBe('Move 2 cabinets');
+    expect(pickedLabel('Copy', { boards: [board], cabinets: [], groups: [] })).toBe('Copy board');
+    expect(pickedLabel('Turn', { boards: [board, board], cabinets: [one], groups: [] })).toBe('Turn 3 items');
   });
 });

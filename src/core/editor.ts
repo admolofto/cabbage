@@ -14,6 +14,7 @@ import {
   type PartGroup,
 } from './cabinet';
 import type { CuttingSettings, SheetSize } from './cutting';
+import { groupItems, renameGroup, setParent, treeItem, ungroup, withDescendants, type Group } from './groups';
 import type { Opening } from './openings';
 import {
   EMPTY_DOCUMENT,
@@ -243,19 +244,22 @@ export class Editor {
     this.amendDocument(replaceBoard(this.state.document, board));
   }
 
-  /** Removes the selected boards, cabinets, and guides as one undo step. */
+  /** Removes the selected boards, cabinets, groups, and guides, with everything inside them, as one undo step. */
   deleteSelection(): boolean {
     const { selection, document } = this.state;
     if (selection.size === 0) return false;
+    const gone = withDescendants(document, selection);
     const count = (items: readonly { id: string }[], one: string) => {
-      const amount = items.filter((item) => selection.has(item.id)).length;
+      const amount = items.filter((item) => gone.has(item.id)).length;
       return amount === 0 ? '' : amount === 1 ? one : `${amount} ${one}s`;
     };
     const parts = [
+      count(document.groups, 'group'),
       count(document.boards, 'board'),
       count(document.cabinets, 'cabinet'),
       count(document.guides, 'guide'),
     ].filter(Boolean);
+    if (parts.length === 0) return false;
     const named = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
     this.commitDocument(removeItems(document, selection), `Delete ${named}`);
     return true;
@@ -437,14 +441,21 @@ export class Editor {
     const { document } = this.state;
     const cabinets = document.cabinets.filter((cabinet) => wanted.has(cabinet.id));
     if (cabinets.length === 0) return false;
+    // Each cabinet becomes a group of its boards, under the cabinet's own id, so whatever sat inside it still does.
     const boards = cabinets.flatMap((cabinet) =>
       cabinetBoards(cabinet).map((board): Board => {
-        const plain = { ...board, id: createId() };
+        const plain = { ...board, id: createId(), parentId: cabinet.id };
         delete plain.cabinetId;
         return plain;
       }),
     );
-    const next = addBoards(removeItems(document, new Set(cabinets.map((cabinet) => cabinet.id))), boards);
+    const groups = cabinets.map((cabinet): Group => {
+      const group: Group = { id: cabinet.id, name: cabinet.name };
+      if (cabinet.parentId !== undefined) group.parentId = cabinet.parentId;
+      return group;
+    });
+    const without = { ...document, cabinets: document.cabinets.filter((cabinet) => !wanted.has(cabinet.id)) };
+    const next = addBoards({ ...without, groups: [...without.groups, ...groups] }, boards);
     this.commitDocument(next, cabinets.length === 1 ? 'Unlock cabinet' : `Unlock ${cabinets.length} cabinets`);
     this.setSelection(boards.map((board) => board.id));
     return true;
@@ -535,6 +546,43 @@ export class Editor {
     this.afterDocumentChange();
   }
 
+  // Groups and what sits inside what
+
+  /** Puts the selected boards, cabinets, and groups into a new group, which becomes the selection. */
+  groupSelection(): boolean {
+    const result = groupItems(this.state.document, this.state.selection);
+    if (!result) return false;
+    this.commitDocument(result.document, 'Group');
+    this.setSelection([result.groupId]);
+    return true;
+  }
+
+  /** Takes the selected groups apart. What was inside them becomes the selection. */
+  ungroupSelection(): boolean {
+    const { document, freed } = ungroup(this.state.document, this.state.selection);
+    if (document === this.state.document) return false;
+    const groups = this.state.document.groups.filter((group) => this.state.selection.has(group.id)).length;
+    this.commitDocument(document, groups === 1 ? 'Ungroup' : `Ungroup ${groups} groups`);
+    this.setSelection(freed);
+    return true;
+  }
+
+  /** Puts items inside another one, or at the top of the model for null, as one undo step. */
+  setParent(ids: readonly string[], parentId: string | null): boolean {
+    const next = setParent(this.state.document, ids, parentId);
+    if (next === this.state.document) return false;
+    const parent = parentId === null ? null : treeItem(next, parentId);
+    this.commitDocument(next, parent ? `Put into ${parent.name}` : 'Take out to the top');
+    return true;
+  }
+
+  renameGroup(id: string, name: string): boolean {
+    const next = renameGroup(this.state.document, id, name);
+    if (next === this.state.document) return false;
+    this.commitDocument(next, 'Rename group');
+    return true;
+  }
+
   // Selection and hover
 
   setSelection(ids: Iterable<string>): void {
@@ -619,7 +667,9 @@ export class Editor {
 
   private afterDocumentChange(): void {
     const document = this.history.present;
-    const ids = new Set([...document.boards, ...document.cabinets, ...document.guides].map((item) => item.id));
+    const ids = new Set(
+      [...document.boards, ...document.cabinets, ...document.groups, ...document.guides].map((item) => item.id),
+    );
     const selection = new Set([...this.state.selection].filter((id) => ids.has(id)));
     const hovered = this.state.hovered && ids.has(this.state.hovered) ? this.state.hovered : null;
     // Picked-out parts stay picked out only while every one of them is still in the model as it was.
@@ -638,7 +688,9 @@ export class Editor {
   private isUnsaved(): boolean {
     const document = this.history.present;
     if (document === this.saved) return false;
-    return [document.boards, document.cabinets, document.guides, document.materials].some((items) => items.length > 0);
+    return [document.boards, document.cabinets, document.groups, document.guides, document.materials].some(
+      (items) => items.length > 0,
+    );
   }
 
   private update(change: Partial<EditorState>): void {

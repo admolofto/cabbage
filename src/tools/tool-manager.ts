@@ -150,6 +150,12 @@ export class ToolManager {
         else if (!(tool?.busy() && tool.cancel())) editor.undo();
         return true;
       }
+      if (lower === 'g') {
+        if (tool?.busy()) return true;
+        if (shift) editor.ungroupSelection();
+        else editor.groupSelection();
+        return true;
+      }
       if (lower === 'a') {
         editor.setTool('select');
         const { boards, cabinets, guides } = editor.getState().document;

@@ -33,6 +33,8 @@ export interface Board {
    * the cabinet each time and is never saved or changed on its own.
    */
   cabinetId?: string;
+  /** The group, cabinet, or board this one sits inside. Left out, it is at the top of the model. See `groups.ts`. */
+  parentId?: string;
 }
 
 /**
