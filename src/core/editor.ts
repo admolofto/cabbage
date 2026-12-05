@@ -1,4 +1,4 @@
-import { edgeFaces, faceAxis, tidyBoard, type Board, type FaceIndex } from './board';
+import { edgeFaces, faceAxis, grainAxis, tidyBoard, type Board, type FaceIndex } from './board';
 import {
   cabinetBoards,
   changeOpenings,
@@ -59,7 +59,7 @@ import {
   type Length,
   type UnitSettings,
 } from './units';
-import type { Axis } from './vec';
+import { otherAxes, withAxis, type Axis } from './vec';
 
 export type ToolId = 'select' | 'board' | 'cabinet' | 'pull' | 'move' | 'rotate' | 'tape' | 'orbit' | 'pan';
 
@@ -292,6 +292,28 @@ export class Editor {
       if (axis === null) return board.grain === undefined ? board : tidyBoard({ ...board, grain: undefined });
       if (axis === board.thicknessAxis || board.grain === axis) return board;
       return tidyBoard({ ...board, grain: axis });
+    });
+  }
+
+  /**
+   * Sets a board's length, width, or thickness, as typed in the details
+   * panel. The side that is that dimension now changes, and the board grows
+   * or shrinks away from its smallest corner. The grain stays the way it
+   * ran, even when a side changes from the shorter to the longer one.
+   * Turned down when the size is not above zero.
+   */
+  resizeBoards(ids: Iterable<string>, dimension: 'length' | 'width' | 'thickness', value: Length): boolean {
+    if (!(value > 0) || !Number.isFinite(value)) return false;
+    return this.changeBoards(ids, 'Resize', (board) => {
+      const [u, v] = otherAxes(board.thicknessAxis);
+      const longer = board.size[u] >= board.size[v] ? u : v;
+      const shorter = longer === u ? v : u;
+      const axis = dimension === 'thickness' ? board.thicknessAxis : dimension === 'length' ? longer : shorter;
+      if (board.size[axis] === value) return board;
+      const size = withAxis(board.size, axis, value);
+      const resized = tidyBoard({ ...board, size });
+      const grain = grainAxis(board);
+      return grainAxis(resized) === grain ? resized : tidyBoard({ ...resized, grain });
     });
   }
 

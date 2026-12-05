@@ -2,8 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { FACE_NAMES, boardDimensions, edgeFaces, grainAxis, type Board, type FaceIndex } from '../core/board';
 import type { Editor } from '../core/editor';
 import { allMaterials, findMaterial, type Material } from '../core/materials';
+import { parseLength } from '../core/parse-length';
 import { formatLength, type UnitSettings } from '../core/units';
 import { AXES, type Axis } from '../core/vec';
+
+const SIZE_FIELDS = [
+  { key: 'length', label: 'Length' },
+  { key: 'width', label: 'Width' },
+  { key: 'thickness', label: 'Thickness' },
+] as const;
 
 const GRAIN_LABELS = ['Left to right', 'Front to back', 'Up and down'] as const;
 
@@ -87,8 +94,8 @@ interface InspectorProps {
 }
 
 /**
- * The details of the selected boards: name, material, grain, and edge
- * banding. With several boards selected, each change goes to all of them.
+ * The details of the selected boards: name, material, size, grain, and
+ * edge banding. With several boards selected, each change goes to all of them.
  */
 export function Inspector({ editor, boards, materials, units }: InspectorProps) {
   const ids = boards.map((board) => board.id);
@@ -101,8 +108,6 @@ export function Inspector({ editor, boards, materials, units }: InspectorProps) 
   const grained = boards.filter((board) => findMaterial(materials, board.materialId).grain);
   const grainAxes = AXES.filter((axis) => grained.some((board) => board.thicknessAxis !== axis));
   const faces = BANDING_ORDER.filter((face) => boards.some((board) => edgeFaces(board).includes(face)));
-
-  const sizes = one ? boardDimensions(one) : null;
 
   return (
     <aside className="inspector" aria-label="Board details">
@@ -139,14 +144,27 @@ export function Inspector({ editor, boards, materials, units }: InspectorProps) 
         </select>
       </label>
 
-      {sizes && (
-        <p className="field">
-          <span>Size</span>
-          <span className="inspector-size">
-            {[sizes.length, sizes.width, sizes.thickness].map((size) => formatLength(size, units)).join(' x ')}
-          </span>
-        </p>
-      )}
+      <div className="size-fields">
+        {SIZE_FIELDS.map(({ key: dimension, label }) => {
+          const value = shared(boards, (board) => boardDimensions(board)[dimension]);
+          return (
+            <label key={dimension} className="field field-row">
+              <span>{label}</span>
+              <CommitField
+                key={ids.join(' ')}
+                label={label}
+                value={value === null ? '' : formatLength(value, units)}
+                placeholder={value === null ? 'Several' : undefined}
+                onCommit={(text) => {
+                  const length = parseLength(text, units.system);
+                  // A size that cannot be read is turned down, and the box goes back to what is there.
+                  if (length !== null) editor.resizeBoards(ids, dimension, length);
+                }}
+              />
+            </label>
+          );
+        })}
+      </div>
 
       <div className="field">
         <span>Grain</span>
