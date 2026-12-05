@@ -13,6 +13,7 @@ import {
   type CabinetSize,
   type PartGroup,
 } from './cabinet';
+import type { CuttingSettings, SheetSize } from './cutting';
 import type { Opening } from './openings';
 import {
   EMPTY_DOCUMENT,
@@ -475,6 +476,20 @@ export class Editor {
   }
 
   // The project as a whole
+
+  /** Changes how sheet goods are cut. A sheet size of null goes back to the default for that material. */
+  setCutting(change: Omit<CuttingSettings, 'sheetSizes'>, sheet?: { materialId: string; size: SheetSize | null }): void {
+    const current = this.state.document.cutting ?? {};
+    const next: CuttingSettings = { ...current, ...change };
+    if (sheet) {
+      const sizes = { ...(current.sheetSizes ?? {}) };
+      if (sheet.size) sizes[sheet.materialId] = sheet.size;
+      else delete sizes[sheet.materialId];
+      next.sheetSizes = sizes;
+    }
+    if (JSON.stringify(next) === JSON.stringify(current)) return;
+    this.commitDocument({ ...this.state.document, cutting: next }, 'Change cutting settings');
+  }
 
   renameProject(name: string): void {
     const cleaned = cleanProjectName(name);

@@ -1293,6 +1293,45 @@ kbd {
 
 /* Sheet layouts */
 
+.sheet-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 16px;
+  margin-top: 12px;
+}
+
+.sheet-settings .field input[type='text'] {
+  width: 90px;
+}
+
+.sheet-settings .field select {
+  width: 210px;
+}
+
+.sheet-size {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  margin-left: 12px;
+  vertical-align: middle;
+}
+
+.sheet-size select,
+.sheet-size input[type='text'] {
+  height: 28px;
+  padding: 0 6px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.sheet-size input[type='text'] {
+  width: 120px;
+}
+
 .sheet-note {
   max-width: 980px;
   margin: 12px 0 4px;
@@ -1673,7 +1712,9 @@ kbd {
     box-shadow: none;
   }
 
-  .cutlist-views {
+  .cutlist-views,
+  .sheet-settings,
+  .sheet-size {
     display: none;
   }
 

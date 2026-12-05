@@ -175,11 +175,6 @@ export function formatRun(length: Length, units: UnitSettings): string {
   return `${(toMm(length) / 1000).toFixed(2)} m`;
 }
 
-/** A full sheet, in the project's units. */
-export function describeSheet(units: UnitSettings): string {
-  return units.system === 'imperial' ? '4 x 8 ft' : '1220 x 2440 mm';
-}
-
 export function partName(part: CutPart): string {
   return part.names.join(', ');
 }
