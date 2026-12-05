@@ -31,6 +31,8 @@ export interface CutPart extends PartSize {
   /** The different names the boards on this line carry, in the order first met. */
   names: readonly string[];
   boardIds: readonly string[];
+  /** The name of each board, in the same order as `boardIds`. */
+  boardNames: readonly string[];
   /** What selecting this line selects: each board that stands alone, and each cabinet the others belong to. */
   ownerIds: readonly string[];
   /** True when every board on the line stands alone, so the line can be renamed. Cabinets name their own boards. */
@@ -105,6 +107,7 @@ export function buildCutList(document: CabbageDocument): CutGroup[] {
         quantity: part.quantity + 1,
         names: part.names.includes(board.name) ? part.names : [...part.names, board.name],
         boardIds: [...part.boardIds, board.id],
+        boardNames: [...part.boardNames, board.name],
         ownerIds: part.ownerIds.includes(ownerId(board.id)) ? part.ownerIds : [...part.ownerIds, ownerId(board.id)],
         renamable: part.renamable && board.cabinetId === undefined,
       });
@@ -115,6 +118,7 @@ export function buildCutList(document: CabbageDocument): CutGroup[] {
         quantity: 1,
         names: [board.name],
         boardIds: [board.id],
+        boardNames: [board.name],
         ownerIds: [ownerId(board.id)],
         renamable: board.cabinetId === undefined,
         oversize: material.kind === 'sheet' && !fitsOnSheet(size, material.grain),
@@ -169,11 +173,6 @@ export function formatArea(squareMillimeters: number, units: UnitSettings): stri
 export function formatRun(length: Length, units: UnitSettings): string {
   if (units.system === 'imperial') return `${(toInches(length) / 12).toFixed(1)} ft`;
   return `${(toMm(length) / 1000).toFixed(2)} m`;
-}
-
-/** A full sheet, in the project's units. */
-export function describeSheet(units: UnitSettings): string {
-  return units.system === 'imperial' ? '4 x 8 ft' : '1220 x 2440 mm';
 }
 
 export function partName(part: CutPart): string {

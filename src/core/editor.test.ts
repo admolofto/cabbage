@@ -96,6 +96,53 @@ describe('Editor', () => {
   });
 });
 
+describe('parts picked out from the cut list', () => {
+  it('selects their owners, and lets go when the selection changes or a part goes away', () => {
+    const editor = new Editor();
+    editor.addBoards([board('a'), board('b', 'Board 2')], 'Add');
+    editor.highlightParts(['a'], ['a']);
+    expect([...editor.getState().highlighted]).toEqual(['a']);
+    expect([...editor.getState().selection]).toEqual(['a']);
+
+    editor.setSelection(['b']);
+    expect(editor.getState().highlighted.size).toBe(0);
+
+    editor.highlightParts(['a', 'b'], ['a', 'b']);
+    editor.setSelection([]);
+    expect(editor.getState().highlighted.size).toBe(0);
+
+    editor.highlightParts(['a'], ['a']);
+    editor.renameBoards(['b'], 'Shelf');
+    expect([...editor.getState().highlighted]).toEqual(['a']);
+    expect(editor.deleteSelection()).toBe(true);
+    expect(editor.getState().highlighted.size).toBe(0);
+  });
+});
+
+describe('cutting settings', () => {
+  it('are saved with the project, undo, and survive a round trip', () => {
+    const editor = new Editor();
+    editor.setCutting({ kerf: inchFraction(0, 3, 32), layout: 'rip' });
+    editor.setCutting({}, { materialId: 'plywood', size: { length: inchFraction(60), width: inchFraction(60) } });
+    const { cutting } = editor.getState().document;
+    expect(cutting?.kerf).toBe(inchFraction(0, 3, 32));
+    expect(cutting?.sheetSizes?.plywood?.length).toBe(inchFraction(60));
+    expect(parseDocument(JSON.parse(JSON.stringify(editor.getState().document)))?.cutting).toEqual(cutting);
+
+    editor.setCutting({}, { materialId: 'plywood', size: null });
+    expect(editor.getState().document.cutting?.sheetSizes?.plywood).toBeUndefined();
+    editor.undo();
+    editor.undo();
+    expect(editor.getState().document.cutting?.sheetSizes).toBeUndefined();
+    expect(editor.getState().undoLabel).toBe('Change cutting settings');
+  });
+
+  it('drops saved values that make no sense', () => {
+    const doc = parseDocument({ ...EMPTY_DOCUMENT, cutting: { kerf: -1, layout: 'sideways', trim: 5, sheetSizes: { mdf: { length: 0, width: 3 } } } });
+    expect(doc?.cutting).toEqual({ trim: 5 });
+  });
+});
+
 describe('documents', () => {
   it('numbers new boards past the highest number in use', () => {
     const boards = [board('a', 'Board 2'), board('b', 'Left side'), board('c', 'Board 7')];

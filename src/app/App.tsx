@@ -121,6 +121,8 @@ export function App({ editor, tools }: AppProps) {
   const [gridMinor, setGridMinor] = useState<Length | null>(null);
   const [helpOpen, setHelpOpen] = useState(() => !helpSeenBefore());
   const [cutListOpen, setCutListOpen] = useState(false);
+  /** The cut list fills the window, or shares it with the 3D view so picked parts can be seen. */
+  const [cutListFull, setCutListFull] = useState(false);
   const viewportRef = useRef<ViewportHandle>(null);
   const { units, tool, document: model, selection } = state;
 
@@ -210,7 +212,11 @@ export function App({ editor, tools }: AppProps) {
   }, [editor, tools, closeHelp, project]);
 
   return (
-    <div className="app" data-cutlist={cutListOpen || undefined}>
+    <div
+      className="app"
+      data-cutlist={cutListOpen || undefined}
+      data-cutlist-full={(cutListOpen && cutListFull) || undefined}
+    >
       <header className="topbar">
         <div className="topbar-start">
           <div className="brand">
@@ -368,7 +374,10 @@ export function App({ editor, tools }: AppProps) {
             editor={editor}
             document={model}
             selection={selection}
+            highlighted={state.highlighted}
             units={units}
+            full={cutListFull}
+            onToggleFull={() => setCutListFull((full) => !full)}
             onClose={() => setCutListOpen(false)}
           />
         )}

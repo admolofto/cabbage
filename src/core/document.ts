@@ -1,5 +1,6 @@
 import { tidyBoard, type Board, type FaceIndex } from './board';
 import { cabinetBoards, isFrontBoard, parseCabinet, type Cabinet } from './cabinet';
+import { parseCutting, type CuttingSettings } from './cutting';
 import { createId } from './id';
 import { DEFAULT_MATERIAL_ID, BUILT_IN_MATERIALS, parseMaterial, type Material } from './materials';
 import type { Axis, Vec3L } from './vec';
@@ -41,6 +42,8 @@ export interface CabbageDocument {
   guides: readonly Guide[];
   /** Materials this project added to the built-in ones. */
   materials: readonly Material[];
+  /** How sheet goods are cut. Absent until something is changed from the defaults. */
+  cutting?: CuttingSettings;
 }
 
 export const EMPTY_DOCUMENT: CabbageDocument = {
@@ -265,7 +268,8 @@ export function parseDocument(value: unknown): CabbageDocument | null {
     guides.push(guide);
   }
   const name = cleanProjectName(typeof raw.name === 'string' ? raw.name : '');
-  return { version: DOCUMENT_VERSION, name, boards, cabinets, guides, materials };
+  const cutting = parseCutting(raw.cutting);
+  return { version: DOCUMENT_VERSION, name, boards, cabinets, guides, materials, ...(cutting ? { cutting } : {}) };
 }
 
 /** Marks a saved file as a Cabbage project, so opening the wrong kind of file can be told apart. */

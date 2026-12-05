@@ -227,8 +227,15 @@ export class ViewportEngine {
   };
 
   private syncModel(overrides: ReadonlyMap<string, Box> = NO_OVERRIDES): void {
-    const { document, selection, hovered, showFronts } = this.editor.getState();
-    this.scene.setBoards(modelBoards(document, showFronts), document.materials, selection, hovered, overrides);
+    const { document, selection, highlighted, hovered, showFronts } = this.editor.getState();
+    this.scene.setBoards(
+      modelBoards(document, showFronts),
+      document.materials,
+      selection,
+      hovered,
+      overrides,
+      highlighted,
+    );
   }
 
   private framedDistance(): number {

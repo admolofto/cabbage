@@ -1163,7 +1163,7 @@ kbd {
   display: flex;
   flex: none;
   flex-direction: column;
-  height: min(40%, 380px);
+  height: 50%;
   min-height: 180px;
   background: var(--surface);
   border-top: 1px solid var(--rule);
@@ -1215,12 +1215,16 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
+.col-letter {
+  width: 6%;
+}
+
 .col-quantity {
   width: 6%;
 }
 
 .col-part {
-  width: 32%;
+  width: 26%;
 }
 
 .col-size {
@@ -1279,6 +1283,315 @@ kbd {
 
 .cutlist-table tbody tr[data-selected] {
   background: #e3edf9;
+}
+
+/* The same warm color the part is drawn in, in the view. */
+.cutlist-table tbody tr[data-highlighted] {
+  background: #fdebd3;
+  box-shadow: inset 3px 0 0 #d9480f;
+}
+
+.cutlist-views {
+  margin-left: 4px;
+}
+
+/* Full screen: the 3D view stays loaded but out of sight, so it comes back as it was. */
+.app[data-cutlist-full] .view-area {
+  flex: 0 0 0;
+}
+
+.app[data-cutlist-full] .cutlist {
+  flex: 1;
+  height: auto;
+  border-top: 0;
+}
+
+/* Sheet layouts */
+
+.sheet-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 16px;
+  margin-top: 12px;
+}
+
+.sheet-settings .field input[type='text'] {
+  width: 90px;
+}
+
+.sheet-settings .field select {
+  width: 210px;
+}
+
+.sheet-size {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  margin-left: 12px;
+  vertical-align: middle;
+}
+
+.sheet-size select,
+.sheet-size input[type='text'] {
+  height: 28px;
+  padding: 0 6px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.sheet-size input[type='text'] {
+  width: 120px;
+}
+
+.sheet-note {
+  max-width: 980px;
+  margin: 12px 0 4px;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.sheet-group h3 {
+  margin: 16px 0 6px;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.sheet-group h3 strong {
+  margin-right: 10px;
+}
+
+.sheet-group h3 span {
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.sheet-too-big {
+  display: inline-block;
+  margin: 0 0 8px;
+}
+
+.sheet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.sheet-page {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px 24px;
+}
+
+.cutlist-table td.part-letter {
+  font-weight: 700;
+}
+
+.cut-steps {
+  flex: 1 1 520px;
+  max-width: 720px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cut-col-number {
+  width: 52px;
+}
+
+.cut-col-length {
+  width: 120px;
+}
+
+.cut-col-reading {
+  width: 210px;
+}
+
+.cut-steps th,
+.cut-steps td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+}
+
+.cut-steps thead th {
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 600;
+  border-bottom-color: var(--ink-soft);
+}
+
+.cut-steps .number {
+  text-align: right;
+}
+
+.cut-steps tr.cut-group th {
+  padding-top: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.cut-number {
+  display: block;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.cut-of {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 11px;
+}
+
+.cut-reading {
+  font-size: 16px;
+}
+
+.cut-steps tr[data-direction='rip'] .cut-reading {
+  color: #1c64d1;
+}
+
+.cut-steps tr[data-direction='cross'] .cut-reading {
+  color: #c2570c;
+}
+
+.cut-steps tr[data-trim] .cut-reading {
+  color: #666;
+}
+
+.cut-note,
+.cut-detail {
+  color: var(--ink-soft);
+}
+
+.cut-same {
+  color: #2b7a3d;
+  font-weight: 600;
+}
+
+.cut-warning {
+  color: #c92a2a;
+  font-weight: 600;
+}
+
+.cut-part {
+  font-weight: 600;
+}
+
+.sheet {
+  margin: 0;
+}
+
+.sheet figcaption {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sheet figcaption span {
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.sheet-drawing {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.sheet-offcut {
+  fill: #ebe7de;
+  stroke: #6b5a43;
+  stroke-width: 1;
+}
+
+.sheet-part {
+  cursor: pointer;
+}
+
+.sheet-part > rect:first-of-type {
+  stroke: #4d4031;
+  stroke-width: 1;
+}
+
+.sheet-part:hover > rect:first-of-type {
+  stroke: #1c64d1;
+  stroke-width: 2;
+}
+
+.sheet-part[data-highlighted] > rect:first-of-type {
+  fill: #f2a33a;
+  stroke: #d9480f;
+  stroke-width: 2;
+}
+
+.sheet-grain {
+  pointer-events: none;
+}
+
+.sheet-grain-line {
+  stroke: #000;
+  stroke-opacity: 0.12;
+  stroke-width: 0.8;
+}
+
+.sheet-part-name {
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+  fill: #2c241b;
+}
+
+.sheet-part-size {
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  fill: #4d4031;
+}
+
+.sheet-cut {
+  pointer-events: none;
+}
+
+.sheet-cut line {
+  stroke: #c92a2a;
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+
+.sheet-cut[data-direction='rip'] line {
+  stroke: #1c64d1;
+}
+
+.sheet-cut[data-direction='cross'] line {
+  stroke: #c2570c;
+}
+
+.sheet-cut[data-trim] line {
+  stroke: #888;
+}
+
+.sheet-cut circle {
+  fill: #fff;
+  stroke: #c92a2a;
+  stroke-width: 1;
+}
+
+.sheet-cut text {
+  font-size: 8px;
+  font-weight: 700;
+  fill: #c92a2a;
 }
 
 .part-cell {
@@ -1527,8 +1840,21 @@ kbd {
     break-inside: avoid;
   }
 
-  .cutlist-table tbody tr[data-selected] {
+  .cutlist-table tbody tr[data-selected],
+  .cutlist-table tbody tr[data-highlighted] {
     background: none;
+    box-shadow: none;
+  }
+
+  .cutlist-views,
+  .sheet-settings,
+  .sheet-size {
+    display: none;
+  }
+
+  .sheet,
+  .sheet-page {
+    break-inside: avoid;
   }
 
   .warning-chip {
