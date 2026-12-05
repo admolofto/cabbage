@@ -1,6 +1,7 @@
 import { tidyBoard, type Board, type FaceIndex } from './board';
 import { cabinetBoards, isFrontBoard, parseCabinet, type Cabinet } from './cabinet';
 import { parseCutting, type CuttingSettings } from './cutting';
+import { parseGroup, parseParentId, tidyParents, withDescendants, type Group } from './groups';
 import { createId } from './id';
 import { DEFAULT_MATERIAL_ID, BUILT_IN_MATERIALS, parseMaterial, type Material } from './materials';
 import type { Axis, Vec3L } from './vec';
@@ -12,11 +13,12 @@ export { createId };
  * older shape too, so files and browser saves from earlier versions keep opening.
  *
  * 1: boards and guides. 2: adds the project name, materials, grain, and edge banding.
- * 3: adds cabinets. 4: adds doors and drawers to cabinets.
+ * 3: adds cabinets. 4: adds doors and drawers to cabinets. 5: adds groups, and
+ * the parent each board, cabinet, and group sits inside.
  */
-export const DOCUMENT_VERSION = 4;
+export const DOCUMENT_VERSION = 5;
 
-const OLDER_VERSIONS: readonly unknown[] = [1, 2, 3];
+const OLDER_VERSIONS: readonly unknown[] = [1, 2, 3, 4];
 
 export const DEFAULT_PROJECT_NAME = 'Untitled';
 
@@ -39,6 +41,8 @@ export interface CabbageDocument {
   /** Boards that stand alone. The boards cabinets are made of are not kept here. See `modelBoards`. */
   boards: readonly Board[];
   cabinets: readonly Cabinet[];
+  /** Folders for boards, cabinets, and other groups. What sits inside what is kept on each item, as `parentId`. */
+  groups: readonly Group[];
   guides: readonly Guide[];
   /** Materials this project added to the built-in ones. */
   materials: readonly Material[];
@@ -51,6 +55,7 @@ export const EMPTY_DOCUMENT: CabbageDocument = {
   name: DEFAULT_PROJECT_NAME,
   boards: [],
   cabinets: [],
+  groups: [],
   guides: [],
   materials: [],
 };
@@ -99,13 +104,15 @@ export function addBoards(document: CabbageDocument, boards: readonly Board[]): 
   return { ...document, boards: [...document.boards, ...boards] };
 }
 
-/** Removes boards, cabinets, and guides by id. */
+/** Removes boards, cabinets, groups, and guides by id, with everything inside them. */
 export function removeItems(document: CabbageDocument, ids: ReadonlySet<string>): CabbageDocument {
+  const gone = withDescendants(document, ids);
   return {
     ...document,
-    boards: document.boards.filter((board) => !ids.has(board.id)),
-    cabinets: document.cabinets.filter((cabinet) => !ids.has(cabinet.id)),
-    guides: document.guides.filter((guide) => !ids.has(guide.id)),
+    boards: document.boards.filter((board) => !gone.has(board.id)),
+    cabinets: document.cabinets.filter((cabinet) => !gone.has(cabinet.id)),
+    groups: document.groups.filter((group) => !gone.has(group.id)),
+    guides: document.guides.filter((guide) => !gone.has(guide.id)),
   };
 }
 
@@ -214,6 +221,7 @@ function parseBoard(value: unknown, materialIds: ReadonlySet<string>): Board | n
     materialId,
     grain: isAxis(raw.grain) ? raw.grain : undefined,
     banding: Array.isArray(raw.banding) ? raw.banding.filter(isFaceIndex) : undefined,
+    ...parseParentId(raw),
   });
 }
 
@@ -258,7 +266,15 @@ export function parseDocument(value: unknown): CabbageDocument | null {
     const cabinet = parseCabinet(entry, materialIds, DEFAULT_MATERIAL_ID);
     if (!cabinet || seen.has(cabinet.id)) return null;
     seen.add(cabinet.id);
-    cabinets.push(cabinet);
+    cabinets.push({ ...cabinet, ...parseParentId(entry) });
+  }
+  // Models saved before groups existed have none, and everything in them is at the top.
+  const groups: Group[] = [];
+  for (const entry of Array.isArray(raw.groups) ? raw.groups : []) {
+    const group = parseGroup(entry);
+    if (!group || seen.has(group.id)) return null;
+    seen.add(group.id);
+    groups.push(group);
   }
   const guides: Guide[] = [];
   for (const entry of Array.isArray(raw.guides) ? raw.guides : []) {
@@ -269,7 +285,16 @@ export function parseDocument(value: unknown): CabbageDocument | null {
   }
   const name = cleanProjectName(typeof raw.name === 'string' ? raw.name : '');
   const cutting = parseCutting(raw.cutting);
-  return { version: DOCUMENT_VERSION, name, boards, cabinets, guides, materials, ...(cutting ? { cutting } : {}) };
+  return tidyParents({
+    version: DOCUMENT_VERSION,
+    name,
+    boards,
+    cabinets,
+    groups,
+    guides,
+    materials,
+    ...(cutting ? { cutting } : {}),
+  });
 }
 
 /** Marks a saved file as a Cabbage project, so opening the wrong kind of file can be told apart. */

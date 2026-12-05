@@ -2,6 +2,7 @@ import { PerspectiveCamera, Vector3, WebGLRenderer } from 'three';
 import type { Box } from '../core/board';
 import { modelBoards } from '../core/document';
 import type { Editor } from '../core/editor';
+import { shownSelection } from '../core/groups';
 import { chooseGridSteps } from '../core/grid';
 import { NM_PER_MM, mm, toMm, type Length } from '../core/units';
 import type { Vec3L } from '../core/vec';
@@ -231,7 +232,7 @@ export class ViewportEngine {
     this.scene.setBoards(
       modelBoards(document, showFronts),
       document.materials,
-      selection,
+      shownSelection(document, selection),
       hovered,
       overrides,
       highlighted,

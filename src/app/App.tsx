@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { boardDimensions } from '../core/board';
 import { usualSize } from '../core/cabinet';
 import type { Editor, EditorState, ToolId } from '../core/editor';
+import { panelItems, withDescendants } from '../core/groups';
 import {
   IMPERIAL_PRECISIONS,
   METRIC_PRECISIONS,
@@ -21,6 +22,7 @@ import type { ViewName } from '../viewport/camera-math';
 import type { FloorPoint } from '../viewport/engine';
 import { Viewport, type ViewportHandle } from '../viewport/Viewport';
 import { Inspector } from './Inspector';
+import { ObjectTree } from './ObjectTree';
 import { ProjectBar, ReplaceDialog, useProject } from './ProjectBar';
 import { StockPicker } from './StockPicker';
 import {
@@ -42,6 +44,8 @@ import {
 } from './icons';
 
 const HELP_SEEN_KEY = 'cabbage.help-seen';
+/** Holds "no" while the object tree is closed. It starts open. */
+const TREE_OPEN_KEY = 'cabbage.tree-open';
 /** Changes when the controls change enough that the card is worth showing once more. */
 const HELP_VERSION = 'cabinets';
 
@@ -71,6 +75,22 @@ const NAVIGATION_HINTS: Partial<Record<ToolId, string>> = {
 
 /** Tools that measure nothing themselves, so the measurement box describes the selection instead. */
 const SELECTION_TOOLS: ReadonlySet<ToolId> = new Set(['select', 'orbit', 'pan']);
+
+function readFlag(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeFlag(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Storage can be unavailable. The choice simply lasts until the page is left.
+  }
+}
 
 function helpSeenBefore(): boolean {
   try {
@@ -104,6 +124,11 @@ function measurementFor(state: EditorState): { label: string; value: string } {
       const sizes = [cabinet.width, cabinet.height, cabinet.depth].map((size) => formatLength(size, units));
       return { label: cabinet.name, value: sizes.join(' x ') };
     }
+    const group = document.groups.find((candidate) => selection.has(candidate.id));
+    if (group) {
+      const inside = withDescendants(document, [group.id]).size - 1;
+      return { label: group.name, value: inside === 1 ? '1 item inside' : `${inside} items inside` };
+    }
   }
   if (selection.size > 1) return { label: 'Selected', value: `${selection.size} items` };
   if (selection.size === 1) return { label: 'Selected', value: 'Guide' };
@@ -121,6 +146,7 @@ export function App({ editor, tools }: AppProps) {
   const [gridMinor, setGridMinor] = useState<Length | null>(null);
   const [helpOpen, setHelpOpen] = useState(() => !helpSeenBefore());
   const [cutListOpen, setCutListOpen] = useState(false);
+  const [treeOpen, setTreeOpen] = useState(() => readFlag(TREE_OPEN_KEY) !== 'no');
   /** The cut list fills the window, or shares it with the 3D view so picked parts can be seen. */
   const [cutListFull, setCutListFull] = useState(false);
   const viewportRef = useRef<ViewportHandle>(null);
@@ -128,14 +154,23 @@ export function App({ editor, tools }: AppProps) {
 
   const fitView = useCallback(() => viewportRef.current?.fit(), []);
   const project = useProject(editor, fitView);
+  // A selected group shows the panel for what is inside it.
+  const panelIds = useMemo(() => panelItems(model, selection), [model, selection]);
   const selectedBoards = useMemo(
-    () => model.boards.filter((board) => selection.has(board.id)),
-    [model.boards, selection],
+    () => model.boards.filter((board) => panelIds.has(board.id)),
+    [model.boards, panelIds],
   );
   const selectedCabinets = useMemo(
-    () => model.cabinets.filter((cabinet) => selection.has(cabinet.id)),
-    [model.cabinets, selection],
+    () => model.cabinets.filter((cabinet) => panelIds.has(cabinet.id)),
+    [model.cabinets, panelIds],
   );
+
+  const toggleTree = useCallback(() => {
+    setTreeOpen((open) => {
+      writeFlag(TREE_OPEN_KEY, open ? 'no' : 'yes');
+      return !open;
+    });
+  }, []);
 
   const closeHelp = useCallback(() => {
     setHelpOpen(false);
@@ -186,6 +221,9 @@ export function App({ editor, tools }: AppProps) {
         } else if (event.key.toLowerCase() === 'l') {
           setCutListOpen((open) => !open);
           used = true;
+        } else if (event.key.toLowerCase() === 'n') {
+          toggleTree();
+          used = true;
         } else if (event.key.toLowerCase() === 'd') {
           editor.setShowFronts(!editor.getState().showFronts);
           used = true;
@@ -209,7 +247,7 @@ export function App({ editor, tools }: AppProps) {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('click', onClick);
     };
-  }, [editor, tools, closeHelp, project]);
+  }, [editor, tools, closeHelp, project, toggleTree]);
 
   return (
     <div
@@ -253,6 +291,15 @@ export function App({ editor, tools }: AppProps) {
           <button
             type="button"
             className="toggle-button"
+            aria-pressed={treeOpen}
+            title="Objects: every board, cabinet, and group (N)"
+            onClick={toggleTree}
+          >
+            Objects
+          </button>
+          <button
+            type="button"
+            className="toggle-button"
             aria-pressed={state.showFronts}
             title={state.showFronts ? 'Hide doors and drawer fronts to see inside (D)' : 'Show doors and drawer fronts (D)'}
             onClick={() => editor.setShowFronts(!state.showFronts)}
@@ -282,91 +329,104 @@ export function App({ editor, tools }: AppProps) {
       </header>
 
       <main className="stage">
-        <div className="view-area">
-          <Viewport
-            ref={viewportRef}
-            editor={editor}
-            tools={tools}
-            onFloorPoint={setFloorPoint}
-            onGridChange={setGridMinor}
-          />
+        <div className="stage-main">
+          {treeOpen && (
+            <ObjectTree
+              editor={editor}
+              document={model}
+              selection={selection}
+              highlighted={state.highlighted}
+              hovered={state.hovered}
+              tool={tool}
+              onClose={toggleTree}
+            />
+          )}
+          <div className="view-area">
+            <Viewport
+              ref={viewportRef}
+              editor={editor}
+              tools={tools}
+              onFloorPoint={setFloorPoint}
+              onGridChange={setGridMinor}
+            />
 
-          <nav className="toolrail" aria-label="Tools">
-            {TOOLS.map(({ id, label, key, Icon }) => (
+            <nav className="toolrail" aria-label="Tools">
+              {TOOLS.map(({ id, label, key, Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  className="tool-button"
+                  aria-label={label}
+                  aria-pressed={tool === id}
+                  title={`${label} (${key})`}
+                  data-divided={id === 'orbit' || undefined}
+                  onClick={() => editor.setTool(id)}
+                >
+                  <Icon />
+                </button>
+              ))}
               <button
-                key={id}
                 type="button"
                 className="tool-button"
-                aria-label={label}
-                aria-pressed={tool === id}
-                title={`${label} (${key})`}
-                data-divided={id === 'orbit' || undefined}
-                onClick={() => editor.setTool(id)}
+                aria-label="Fit model in view"
+                title="Fit model in view (F)"
+                data-divided
+                onClick={() => viewportRef.current?.fit()}
               >
-                <Icon />
+                <FitIcon />
               </button>
-            ))}
-            <button
-              type="button"
-              className="tool-button"
-              aria-label="Fit model in view"
-              title="Fit model in view (F)"
-              data-divided
-              onClick={() => viewportRef.current?.fit()}
-            >
-              <FitIcon />
-            </button>
-          </nav>
+            </nav>
 
-          <div className="viewbar" role="group" aria-label="Standard views">
-            {VIEWS.map(({ view, label }) => (
-              <button
-                key={view}
-                type="button"
-                className="view-button"
-                title={`${label} view`}
-                onClick={() => viewportRef.current?.showView(view)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          {model.boards.length === 0 && model.cabinets.length === 0 && !helpOpen && SELECTION_TOOLS.has(tool) && (
-            <div className="empty-card">
-              <p>
-                <strong>Nothing here yet.</strong> Press <kbd>C</kbd> and click to place a cabinet, or{' '}
-                <kbd>B</kbd> and click two corners on the floor to draw a board.
-              </p>
-              <button type="button" className="text-button" onClick={addSampleCabinet}>
-                Add a base cabinet
-              </button>
+            <div className="viewbar" role="group" aria-label="Standard views">
+              {VIEWS.map(({ view, label }) => (
+                <button
+                  key={view}
+                  type="button"
+                  className="view-button"
+                  title={`${label} view`}
+                  onClick={() => viewportRef.current?.showView(view)}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
-          )}
 
-          <StockPicker
-            editor={editor}
-            stock={state.stock}
-            materials={model.materials}
-            units={units}
-            cabinetKind={tool === 'cabinet' ? state.cabinetKind : null}
-          />
+            {model.boards.length === 0 && model.cabinets.length === 0 && !helpOpen && SELECTION_TOOLS.has(tool) && (
+              <div className="empty-card">
+                <p>
+                  <strong>Nothing here yet.</strong> Press <kbd>C</kbd> and click to place a cabinet, or{' '}
+                  <kbd>B</kbd> and click two corners on the floor to draw a board.
+                </p>
+                <button type="button" className="text-button" onClick={addSampleCabinet}>
+                  Add a base cabinet
+                </button>
+              </div>
+            )}
 
-          {/* One kind of thing at a time gets a panel. A mixed selection can still be moved, turned, and deleted. */}
-          {selectedBoards.length > 0 && selectedCabinets.length === 0 && !helpOpen && (
-            <Inspector editor={editor} boards={selectedBoards} materials={model.materials} units={units} />
-          )}
-          {selectedCabinets.length > 0 && selectedBoards.length === 0 && !helpOpen && (
-            <CabinetPanel editor={editor} cabinets={selectedCabinets} materials={model.materials} units={units} />
-          )}
+            <StockPicker
+              editor={editor}
+              stock={state.stock}
+              materials={model.materials}
+              units={units}
+              cabinetKind={tool === 'cabinet' ? state.cabinetKind : null}
+            />
 
-          {helpOpen && <HelpCard onClose={closeHelp} onAddSample={addSampleCabinet} />}
+            {/* One kind of thing at a time gets a panel. A mixed selection can still be moved, turned, and deleted. */}
+            {selectedBoards.length > 0 && selectedCabinets.length === 0 && !helpOpen && (
+              <Inspector editor={editor} boards={selectedBoards} materials={model.materials} units={units} />
+            )}
+            {selectedCabinets.length > 0 && selectedBoards.length === 0 && !helpOpen && (
+              <CabinetPanel editor={editor} cabinets={selectedCabinets} materials={model.materials} units={units} />
+            )}
 
-          {project.notice && (
-            <p className="notice" role="status">
-              {project.notice}
-            </p>
-          )}
+            {helpOpen && <HelpCard onClose={closeHelp} onAddSample={addSampleCabinet} />}
+
+            {project.notice && (
+              <p className="notice" role="status">
+                {project.notice}
+              </p>
+            )}
+          </div>
         </div>
 
         {cutListOpen && (
@@ -607,6 +667,16 @@ function HelpCard({ onClose, onAddSample }: { onClose: () => void; onAddSample: 
       <p>
         Select boards to name them, pick their material, set the grain, and band edges. Banded edges show
         darker. The material and thickness for new boards are picked at the top left.
+      </p>
+
+      <h3>
+        Objects <kbd>N</kbd>
+      </h3>
+      <p>
+        Lists every group, cabinet, and board, with what sits inside each. Click a row to select it. Drag rows onto
+        another row to put them inside it, or onto the top row to take them out. A group, cabinet, or board takes
+        what is inside it along when it is moved, turned, copied, or deleted. <kbd>Ctrl</kbd> <kbd>G</kbd> groups
+        the selection, and <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>G</kbd> ungroups. Double-click a name to rename it.
       </p>
 
       <h3>

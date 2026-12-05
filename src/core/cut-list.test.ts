@@ -217,7 +217,7 @@ describe('saved projects', () => {
       boards: [{ id: 'a', name: 'Board 1', min: [0, 0, 0], size: [inch(24), inch(12), SHEET], thicknessAxis: 2 }],
     };
     const document = parseDocument(old)!;
-    expect(document).toMatchObject({ version: 4, name: 'Untitled', cabinets: [], guides: [], materials: [] });
+    expect(document).toMatchObject({ version: 5, name: 'Untitled', cabinets: [], groups: [], guides: [], materials: [] });
     expect(document.boards[0]).toMatchObject({ materialId: 'plywood' });
     expect(buildCutList(document)[0]!.material.name).toBe('Plywood');
   });
@@ -229,7 +229,7 @@ describe('saved projects', () => {
       guides: [{ id: 'g1', axis: 2, through: [inch(4), 0, 0] }],
     });
     const text = serializeDocument(document);
-    expect(JSON.parse(text)).toMatchObject({ app: 'cabbage', version: 4, name: 'Hall bookcase' });
+    expect(JSON.parse(text)).toMatchObject({ app: 'cabbage', version: 5, name: 'Hall bookcase' });
     expect(deserializeDocument(text)).toEqual(document);
   });
 
