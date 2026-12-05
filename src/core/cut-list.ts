@@ -31,6 +31,8 @@ export interface CutPart extends PartSize {
   /** The different names the boards on this line carry, in the order first met. */
   names: readonly string[];
   boardIds: readonly string[];
+  /** The name of each board, in the same order as `boardIds`. */
+  boardNames: readonly string[];
   /** What selecting this line selects: each board that stands alone, and each cabinet the others belong to. */
   ownerIds: readonly string[];
   /** True when every board on the line stands alone, so the line can be renamed. Cabinets name their own boards. */
@@ -105,6 +107,7 @@ export function buildCutList(document: CabbageDocument): CutGroup[] {
         quantity: part.quantity + 1,
         names: part.names.includes(board.name) ? part.names : [...part.names, board.name],
         boardIds: [...part.boardIds, board.id],
+        boardNames: [...part.boardNames, board.name],
         ownerIds: part.ownerIds.includes(ownerId(board.id)) ? part.ownerIds : [...part.ownerIds, ownerId(board.id)],
         renamable: part.renamable && board.cabinetId === undefined,
       });
@@ -115,6 +118,7 @@ export function buildCutList(document: CabbageDocument): CutGroup[] {
         quantity: 1,
         names: [board.name],
         boardIds: [board.id],
+        boardNames: [board.name],
         ownerIds: [ownerId(board.id)],
         renamable: board.cabinetId === undefined,
         oversize: material.kind === 'sheet' && !fitsOnSheet(size, material.grain),

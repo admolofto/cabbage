@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from "react";
 import {
   buildCutList,
   cutListCsv,
@@ -9,14 +9,14 @@ import {
   partName,
   type CutGroup,
   type CutPart,
-} from '../core/cut-list';
-import type { CabbageDocument } from '../core/document';
-import type { Editor } from '../core/editor';
-import { formatLength, type UnitSettings } from '../core/units';
-import { CloseIcon } from './icons';
-import { CommitField } from './Inspector';
-import { PartDrawing, drawingScale } from './PartDrawing';
-import { downloadText } from './project-file';
+} from "../core/cut-list";
+import type { CabbageDocument } from "../core/document";
+import type { Editor } from "../core/editor";
+import { formatLength, type UnitSettings } from "../core/units";
+import { CloseIcon } from "./icons";
+import { CommitField } from "./Inspector";
+import { SheetLayouts } from "./SheetLayouts";
+import { downloadText } from "./project-file";
 
 function plural(count: number, one: string): string {
   return count === 1 ? `1 ${one}` : `${count} ${one}s`;
@@ -24,12 +24,15 @@ function plural(count: number, one: string): string {
 
 /** The line under a group's heading: how much there is to cut and to buy. */
 function groupSummary(group: CutGroup, units: UnitSettings): string {
-  const facts = [plural(group.pieces, 'part'), formatArea(group.area, units)];
+  const facts = [plural(group.pieces, "part"), formatArea(group.area, units)];
   if (group.sheetsAtLeast > 0) {
-    facts.push(`at least ${plural(group.sheetsAtLeast, 'sheet')} of ${describeSheet(units)}`);
+    facts.push(
+      `at least ${plural(group.sheetsAtLeast, "sheet")} of ${describeSheet(units)}`,
+    );
   }
-  if (group.banding > 0) facts.push(`${formatRun(group.banding, units)} of edge banding`);
-  return facts.join(' · ');
+  if (group.banding > 0)
+    facts.push(`${formatRun(group.banding, units)} of edge banding`);
+  return facts.join(" · ");
 }
 
 interface CutListPanelProps {
@@ -48,17 +51,29 @@ interface CutListPanelProps {
  * in the view, even inside a cabinet. Clicking it again lets go. Typing in the
  * Part column renames boards that stand alone, all at once.
  */
-export function CutListPanel({ editor, document, selection, highlighted, units, onClose }: CutListPanelProps) {
+export function CutListPanel({
+  editor,
+  document,
+  selection,
+  highlighted,
+  units,
+  onClose,
+}: CutListPanelProps) {
   const groups = useMemo(() => buildCutList(document), [document]);
-  const scale = useMemo(() => drawingScale(groups), [groups]);
+  const [view, setView] = useState<"parts" | "sheets">("parts");
   const pieces = groups.reduce((total, group) => total + group.pieces, 0);
-  const today = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+  const today = new Date().toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
 
   const isHighlighted = (part: CutPart) =>
-    part.boardIds.length === highlighted.size && part.boardIds.every((id) => highlighted.has(id));
+    part.boardIds.length === highlighted.size &&
+    part.boardIds.every((id) => highlighted.has(id));
 
   const pickPart = (part: CutPart) => {
-    editor.setTool('select');
+    editor.setTool("select");
     if (isHighlighted(part)) editor.setSelection([]);
     else editor.highlightParts(part.boardIds, part.ownerIds);
   };
@@ -67,101 +82,158 @@ export function CutListPanel({ editor, document, selection, highlighted, units, 
     <section className="cutlist" aria-label="Cut list">
       <header className="cutlist-header">
         <h2>Cut list</h2>
+        <div className="segmented cutlist-views" role="group" aria-label="Show">
+          <button
+            type="button"
+            aria-pressed={view === "parts"}
+            onClick={() => setView("parts")}
+          >
+            Parts
+          </button>
+          <button
+            type="button"
+            aria-pressed={view === "sheets"}
+            onClick={() => setView("sheets")}
+          >
+            Sheets
+          </button>
+        </div>
         <span className="cutlist-project">
           {document.name} · {today}
         </span>
         <span className="cutlist-summary">
-          {pieces === 0 ? 'No parts yet' : `${plural(pieces, 'part')} in ${plural(groups.length, 'group')}`}
+          {pieces === 0
+            ? "No parts yet"
+            : `${plural(pieces, "part")} in ${plural(groups.length, "group")}`}
         </span>
         <div className="cutlist-actions">
           <button
             type="button"
             className="quiet-button"
             disabled={pieces === 0}
-            onClick={() => downloadText(`${document.name} cut list.csv`, cutListCsv(groups, units), 'text/csv')}
+            onClick={() =>
+              downloadText(
+                `${document.name} cut list.csv`,
+                cutListCsv(groups, units),
+                "text/csv",
+              )
+            }
           >
             Export CSV
           </button>
-          <button type="button" className="quiet-button" disabled={pieces === 0} onClick={() => window.print()}>
+          <button
+            type="button"
+            className="quiet-button"
+            disabled={pieces === 0}
+            onClick={() => window.print()}
+          >
             Print
           </button>
-          <button type="button" className="icon-button" aria-label="Close cut list" onClick={onClose}>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Close cut list"
+            onClick={onClose}
+          >
             <CloseIcon />
           </button>
         </div>
       </header>
 
       <div className="cutlist-body">
-        {pieces === 0 && <p className="cutlist-empty">Draw a board and it shows up here.</p>}
-        {groups.map((group) => (
-          <table key={group.key} className="cutlist-table">
-            <caption>
-              <strong>
-                {group.material.name}, {formatLength(group.thickness, units)}
-              </strong>
-              <span>{groupSummary(group, units)}</span>
-            </caption>
-            {/* Fixed column widths, so the columns line up from one group to the next. */}
-            <colgroup>
-              <col className="col-quantity" />
-              <col className="col-part" />
-              <col className="col-size" />
-              <col className="col-size" />
-              <col className="col-drawing" />
-              <col className="col-grain" />
-              <col className="col-banding" />
-            </colgroup>
-            <thead>
-              <tr>
-                <th className="number">Qty</th>
-                <th>Part</th>
-                <th className="number">Length</th>
-                <th className="number">Width</th>
-                <th>Drawing</th>
-                <th>Grain</th>
-                <th>Edge banding</th>
-              </tr>
-            </thead>
-            <tbody>
-              {group.parts.map((part) => (
-                <tr
-                  key={part.key}
-                  data-selected={part.ownerIds.every((id) => selection.has(id)) || undefined}
-                  data-highlighted={isHighlighted(part) || undefined}
-                  title={isHighlighted(part) ? 'Click again to let go' : 'Click to show in the model'}
-                  onClick={() => pickPart(part)}
-                >
-                  <td className="number">{part.quantity}</td>
-                  <td className="part-name">
-                    <div className="part-cell">
-                      {part.renamable ? (
-                        <>
-                          <CommitField
-                            label={`Name of ${partName(part)}`}
-                            value={partName(part)}
-                            onCommit={(value) => editor.renameBoards(part.boardIds, value)}
-                          />
-                          <span className="print-name">{partName(part)}</span>
-                        </>
-                      ) : (
-                        // A cabinet names its own boards, so these are not typed over.
-                        <span className="part-fixed">{partName(part)}</span>
-                      )}
-                      {part.oversize && <span className="warning-chip">Bigger than a full sheet</span>}
-                    </div>
-                  </td>
-                  <td className="number">{formatLength(part.length, units)}</td>
-                  <td className="number">{formatLength(part.width, units)}</td>
-                  <td className="drawing-cell">
-                    <PartDrawing part={part} grain={group.material.grain} scale={scale} units={units} />
-                  </td>
-                  <td>{group.material.grain ? 'Along length' : 'None'}</td>
-                  <td>{describeBanding(part)}</td>
+        {pieces === 0 && (
+          <p className="cutlist-empty">Draw a board and it shows up here.</p>
+        )}
+        {pieces > 0 && view === "sheets" && (
+          <SheetLayouts
+            editor={editor}
+            groups={groups}
+            highlighted={highlighted}
+            units={units}
+          />
+        )}
+        {view === "parts" &&
+          groups.map((group) => (
+            <table key={group.key} className="cutlist-table">
+              <caption>
+                <strong>
+                  {group.material.name}, {formatLength(group.thickness, units)}
+                </strong>
+                <span>{groupSummary(group, units)}</span>
+              </caption>
+              {/* Fixed column widths, so the columns line up from one group to the next. */}
+              <colgroup>
+                <col className="col-quantity" />
+                <col className="col-part" />
+                <col className="col-size" />
+                <col className="col-size" />
+                <col className="col-grain" />
+                <col className="col-banding" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th className="number">Qty</th>
+                  <th>Part</th>
+                  <th className="number">Length</th>
+                  <th className="number">Width</th>
+                  <th>Grain</th>
+                  <th>Edge banding</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        ))}
+              </thead>
+              <tbody>
+                {group.parts.map((part) => (
+                  <tr
+                    key={part.key}
+                    data-selected={
+                      part.ownerIds.every((id) => selection.has(id)) ||
+                      undefined
+                    }
+                    data-highlighted={isHighlighted(part) || undefined}
+                    title={
+                      isHighlighted(part)
+                        ? "Click again to let go"
+                        : "Click to show in the model"
+                    }
+                    onClick={() => pickPart(part)}
+                  >
+                    <td className="number">{part.quantity}</td>
+                    <td className="part-name">
+                      <div className="part-cell">
+                        {part.renamable ? (
+                          <>
+                            <CommitField
+                              label={`Name of ${partName(part)}`}
+                              value={partName(part)}
+                              onCommit={(value) =>
+                                editor.renameBoards(part.boardIds, value)
+                              }
+                            />
+                            <span className="print-name">{partName(part)}</span>
+                          </>
+                        ) : (
+                          // A cabinet names its own boards, so these are not typed over.
+                          <span className="part-fixed">{partName(part)}</span>
+                        )}
+                        {part.oversize && (
+                          <span className="warning-chip">
+                            Bigger than a full sheet
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="number">
+                      {formatLength(part.length, units)}
+                    </td>
+                    <td className="number">
+                      {formatLength(part.width, units)}
+                    </td>
+                    <td>{group.material.grain ? "Along length" : "None"}</td>
+                    <td>{describeBanding(part)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ))}
       </div>
     </section>
   );

@@ -1216,27 +1216,23 @@ kbd {
 }
 
 .col-quantity {
-  width: 5%;
+  width: 6%;
 }
 
 .col-part {
-  width: 26%;
+  width: 32%;
 }
 
 .col-size {
-  width: 10%;
-}
-
-.col-drawing {
-  width: 21%;
+  width: 12%;
 }
 
 .col-grain {
-  width: 11%;
+  width: 14%;
 }
 
 .col-banding {
-  width: 17%;
+  width: 24%;
 }
 
 .cutlist-table caption {
@@ -1291,45 +1287,138 @@ kbd {
   box-shadow: inset 3px 0 0 #d9480f;
 }
 
-.cutlist-table td.drawing-cell {
-  padding-top: 2px;
-  padding-bottom: 2px;
-  line-height: 0;
+.cutlist-views {
+  margin-left: 4px;
 }
 
-.part-drawing {
+/* Sheet layouts */
+
+.sheet-note {
+  max-width: 980px;
+  margin: 12px 0 4px;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.sheet-group h3 {
+  margin: 16px 0 6px;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.sheet-group h3 strong {
+  margin-right: 10px;
+}
+
+.sheet-group h3 span {
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.sheet-too-big {
+  display: inline-block;
+  margin: 0 0 8px;
+}
+
+.sheet-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px 24px;
+}
+
+.sheet {
+  margin: 0;
+}
+
+.sheet figcaption {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sheet figcaption span {
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.sheet-drawing {
   display: block;
   max-width: 100%;
   height: auto;
-  overflow: visible;
 }
 
-.part-drawing-board {
-  fill: #f3e6cf;
+.sheet-offcut {
+  fill: #ebe7de;
   stroke: #6b5a43;
   stroke-width: 1;
 }
 
-.part-drawing-grain {
-  stroke: #b59a73;
-  stroke-width: 0.6;
+.sheet-part {
+  cursor: pointer;
 }
 
-.part-drawing-band {
-  stroke: #3a2f22;
-  stroke-width: 2.5;
-  stroke-linecap: square;
+.sheet-part > rect:first-of-type {
+  stroke: #4d4031;
+  stroke-width: 1;
 }
 
-.part-drawing-label {
-  fill: var(--ink-soft);
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
+.sheet-part:hover > rect:first-of-type {
+  stroke: #1c64d1;
+  stroke-width: 2;
 }
 
-.cutlist-table tbody tr[data-highlighted] .part-drawing-board {
+.sheet-part[data-highlighted] > rect:first-of-type {
   fill: #f2a33a;
   stroke: #d9480f;
+  stroke-width: 2;
+}
+
+.sheet-grain {
+  pointer-events: none;
+}
+
+.sheet-grain-line {
+  stroke: #000;
+  stroke-opacity: 0.12;
+  stroke-width: 0.8;
+}
+
+.sheet-part-name {
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+  fill: #2c241b;
+}
+
+.sheet-part-size {
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  fill: #4d4031;
+}
+
+.sheet-cut {
+  pointer-events: none;
+}
+
+.sheet-cut line {
+  stroke: #c92a2a;
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+
+.sheet-cut circle {
+  fill: #fff;
+  stroke: #c92a2a;
+  stroke-width: 1;
+}
+
+.sheet-cut text {
+  font-size: 8px;
+  font-weight: 700;
+  fill: #c92a2a;
 }
 
 .part-cell {
@@ -1584,26 +1673,12 @@ kbd {
     box-shadow: none;
   }
 
-  .cutlist-table tbody tr[data-highlighted] .part-drawing-board {
-    fill: #fff;
-    stroke: #000;
+  .cutlist-views {
+    display: none;
   }
 
-  .part-drawing-board {
-    fill: #fff;
-    stroke: #000;
-  }
-
-  .part-drawing-grain {
-    stroke: #888;
-  }
-
-  .part-drawing-band {
-    stroke: #000;
-  }
-
-  .part-drawing-label {
-    fill: #000;
+  .sheet {
+    break-inside: avoid;
   }
 
   .warning-chip {
