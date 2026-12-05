@@ -184,6 +184,9 @@ export function App({ editor, tools }: AppProps) {
         } else if (event.key.toLowerCase() === 'l') {
           setCutListOpen((open) => !open);
           used = true;
+        } else if (event.key.toLowerCase() === 'd') {
+          editor.setShowFronts(!editor.getState().showFronts);
+          used = true;
         } else if (event.key === 'Escape') {
           closeHelp();
           used = true;
@@ -213,7 +216,7 @@ export function App({ editor, tools }: AppProps) {
           <div className="brand">
             <LogoMark />
             <span className="brand-name">Cabbage</span>
-            <span className="chip">Milestone 5 preview</span>
+            <span className="chip">Milestone 6 preview</span>
           </div>
           <ProjectBar editor={editor} state={state} project={project} />
         </div>
@@ -241,6 +244,15 @@ export function App({ editor, tools }: AppProps) {
             </button>
           </div>
           <UnitControls units={units} onChange={(change) => editor.setUnits(change)} />
+          <button
+            type="button"
+            className="toggle-button"
+            aria-pressed={state.showFronts}
+            title={state.showFronts ? 'Hide doors and drawer fronts to see inside (D)' : 'Show doors and drawer fronts (D)'}
+            onClick={() => editor.setShowFronts(!state.showFronts)}
+          >
+            Fronts
+          </button>
           <button
             type="button"
             className="toggle-button"
@@ -529,7 +541,16 @@ function HelpCard({ onClose, onAddSample }: { onClose: () => void; onAddSample: 
         Pick base, wall, or tall at the top left, then click to place one. It is held by a back corner, so
         clicking the back corner of another cabinet sets it alongside. Type a width, or{' '}
         <kbd>30, 34 1/2, 24</kbd> for width, height, and depth. Select a cabinet to change its size, toe kick,
-        shelves, and material, or to unlock it into plain boards.
+        shelves, doors and drawers, and material, or to unlock it into plain boards.
+      </p>
+
+      <h3>
+        Doors and drawers <kbd>D</kbd>
+      </h3>
+      <p>
+        A selected cabinet lists its fronts as rows from top to bottom. Pick a layout, or change each row to doors, a
+        drawer, or open, and type a height or leave it empty to share what is left. <kbd>D</kbd> hides the fronts so
+        you can see inside. They stay in the cut list.
       </p>
 
       <h3>

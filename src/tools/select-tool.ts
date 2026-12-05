@@ -131,7 +131,7 @@ export class SelectTool implements Tool {
     const inside = new Map<string, boolean>();
     const touching = new Set<string>();
 
-    for (const board of modelBoards(this.editor.getState().document)) {
+    for (const board of modelBoards(this.editor.getState().document, this.editor.getState().showFronts)) {
       const owner = ownerId(board.id);
       let minX = Infinity;
       let maxX = -Infinity;

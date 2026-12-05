@@ -1,13 +1,19 @@
 import { edgeFaces, faceAxis, tidyBoard, type Board, type FaceIndex } from './board';
 import {
   cabinetBoards,
+  changeOpenings,
   createCabinet,
   nextCabinetName,
   resizeCabinet,
+  resizeDrawers,
+  withPartMaterial,
+  withPartThickness,
   type Cabinet,
   type CabinetKind,
   type CabinetSize,
+  type PartGroup,
 } from './cabinet';
+import type { Opening } from './openings';
 import {
   EMPTY_DOCUMENT,
   addBoards,
@@ -79,6 +85,8 @@ export interface EditorState {
   stock: Stock;
   /** The kind of cabinet the Cabinet tool places next. */
   cabinetKind: CabinetKind;
+  /** False while doors and drawer fronts are hidden to see into cabinets. They are still cut. */
+  showFronts: boolean;
   /** True when the model has changes that are not in a file yet. */
   unsaved: boolean;
   measurement: MeasurementState;
@@ -190,6 +198,7 @@ export class Editor {
       // A stock naming a material this project does not have falls back to the default one.
       stock: { ...stock, materialId: findMaterial(this.history.present.materials, stock.materialId).id },
       cabinetKind: 'base',
+      showFronts: true,
       unsaved: this.isUnsaved(),
       measurement: NO_MEASUREMENT,
       hint: '',
@@ -376,6 +385,40 @@ export class Editor {
     );
   }
 
+  /** Makes one kind of part in cabinets, such as the drawer boxes, from another material. Null goes back to the case. */
+  setCabinetPartMaterial(ids: Iterable<string>, group: PartGroup, materialId: string | null): boolean {
+    const id = materialId === null ? null : findMaterial(this.state.document.materials, materialId).id;
+    return this.changeCabinets(ids, 'Change material', (cabinet) => withPartMaterial(cabinet, group, id));
+  }
+
+  /** Changes the thickness of one kind of part in cabinets, or of their cases. When any could not take it, none change. */
+  setCabinetPartThickness(ids: Iterable<string>, group: PartGroup | 'case', thickness: Length): boolean {
+    const wanted = new Set(ids);
+    const changed = new Map<string, Cabinet>();
+    for (const cabinet of this.state.document.cabinets) {
+      if (!wanted.has(cabinet.id)) continue;
+      const next = withPartThickness(cabinet, group, thickness);
+      if (!next) return false;
+      if (next !== cabinet) changed.set(cabinet.id, next);
+    }
+    return this.changeCabinets(changed.keys(), 'Change thickness', (cabinet) => changed.get(cabinet.id) ?? cabinet);
+  }
+
+  /** Resizes the drawer boxes of cabinets. When any of them could not take the size, none change. */
+  resizeCabinetDrawers(ids: Iterable<string>, change: { width?: Length; depth?: Length | null }): boolean {
+    const wanted = new Set(ids);
+    const resized = new Map<string, Cabinet>();
+    for (const cabinet of this.state.document.cabinets) {
+      if (!wanted.has(cabinet.id)) continue;
+      const next = resizeDrawers(cabinet, change);
+      if (!next) return false;
+      if (next.build.slideClearance !== cabinet.build.slideClearance || next.drawerDepth !== cabinet.drawerDepth) {
+        resized.set(cabinet.id, next);
+      }
+    }
+    return this.changeCabinets(resized.keys(), 'Resize drawers', (cabinet) => resized.get(cabinet.id) ?? cabinet);
+  }
+
   /**
    * Turns cabinets into the plain boards they are made of, which can then be
    * changed one by one. The boards become the selection.
@@ -396,6 +439,27 @@ export class Editor {
     this.commitDocument(next, cabinets.length === 1 ? 'Unlock cabinet' : `Unlock ${cabinets.length} cabinets`);
     this.setSelection(boards.map((board) => board.id));
     return true;
+  }
+
+  /**
+   * Gives cabinets new rows of doors and drawers. When any of the cabinets
+   * could not take them, none of them change.
+   */
+  setCabinetOpenings(ids: Iterable<string>, openings: readonly Opening[]): boolean {
+    const wanted = new Set(ids);
+    const changed = new Map<string, Cabinet>();
+    for (const cabinet of this.state.document.cabinets) {
+      if (!wanted.has(cabinet.id)) continue;
+      const next = changeOpenings(cabinet, openings);
+      if (!next) return false;
+      if (JSON.stringify(next.openings) !== JSON.stringify(cabinet.openings)) changed.set(cabinet.id, next);
+    }
+    return this.changeCabinets(changed.keys(), 'Change fronts', (cabinet) => changed.get(cabinet.id) ?? cabinet);
+  }
+
+  /** Hides or shows the doors and drawer fronts of every cabinet. */
+  setShowFronts(show: boolean): void {
+    if (show !== this.state.showFronts) this.update({ showFronts: show });
   }
 
   setCabinetKind(kind: CabinetKind): void {

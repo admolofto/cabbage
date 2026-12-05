@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { boxCorners } from '../core/board';
 import { cabinetBoards, cabinetBox, type Cabinet } from '../core/cabinet';
+import { modelBoards } from '../core/document';
 import { Editor } from '../core/editor';
+import { presetOpenings } from '../core/openings';
 import { inchFraction } from '../core/units';
 import type { Vec3L } from '../core/vec';
+import { firstSurfaceHit } from '../inference/inference';
 import { createTestView } from '../test-support/view';
 import { ToolManager, type KeyInput } from './tool-manager';
 
@@ -48,6 +51,9 @@ beforeEach(() => {
   // Far enough back to see a cabinet and the floor around it, from the front right and above.
   view = createTestView({ position: [3200, -4500, 3000], target: [400, 200, 400] });
   first = editor.placeCabinet([0, inch(24), 0])!;
+  // Most of these tests look into the case, so it starts with an open front. Fronts are tried at the end.
+  editor.setCabinetOpenings([first.id], presetOpenings('open', 'imperial'));
+  first = editor.getState().document.cabinets[0]!;
 });
 
 describe('Cabinet', () => {
@@ -60,7 +66,8 @@ describe('Cabinet', () => {
 
   it('shows the boards of the cabinet a click would place', () => {
     move(openFloor);
-    expect(tools.preview().boxes).toHaveLength(8);
+    // The case, a drawer front and box, and a door.
+    expect(tools.preview().boxes).toHaveLength(15);
     expect(measurement()).toMatchObject({ label: 'Width, height, depth', value: '24", 34 1/2", 24"' });
     tools.pointerLeave();
     expect(tools.preview().boxes).toHaveLength(0);
@@ -348,5 +355,37 @@ describe('a cabinet unlocked into boards', () => {
     const bottom = editor.getState().document.boards.find((board) => board.name === 'Bottom')!;
     expect(bottom.size[2]).toBe(inch(1));
     expect(editor.getState().undoLabel).toBe('Pull board');
+  });
+});
+
+describe('a cabinet with doors and drawers', () => {
+  beforeEach(() => {
+    editor.setCabinetOpenings([first.id], presetOpenings('drawer-doors', 'imperial'));
+  });
+
+  it('is selected whole by a click on a door', () => {
+    click([inch(12), inch(-1, 1, 2), inch(12)]);
+    expect(selection()).toEqual([first.id]);
+  });
+
+  it('gets deeper when a door is pulled, with the fronts staying in front', () => {
+    key('p');
+    click([inch(12), -inch(0, 3, 4), inch(12)]);
+    move([inch(12), inch(-2), inch(12)]);
+    type('3');
+    expect(cabinet(first.id)).toMatchObject({ depth: inch(27), position: first.position });
+    const door = cabinetBoards(cabinet(first.id)).find((board) => board.name === 'Door')!;
+    expect(door.min[1]).toBe(-inch(3, 3, 4));
+  });
+
+  it('lets the inside of the case be seen and picked once the fronts are hidden', () => {
+    // The top of the shelf near its front edge, seen from above and in front through the door.
+    const shelfTop: Vec3L = [inch(12), inch(2), inch(16, 15, 16)];
+    const shown = () => firstSurfaceHit(modelBoards(editor.getState().document, editor.getState().showFronts), view.pointerAt(shelfTop).view.ray);
+    expect(shown()?.board.name).toBe('Door');
+    editor.setShowFronts(false);
+    expect(shown()?.board.name).toBe('Shelf');
+    // Hidden fronts are still cut.
+    expect(modelBoards(editor.getState().document).some((board) => board.name === 'Door')).toBe(true);
   });
 });

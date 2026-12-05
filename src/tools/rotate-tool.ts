@@ -101,7 +101,7 @@ export class RotateTool implements Tool {
     const turning = this.turning;
     if (!turning) {
       const { document } = this.editor.getState();
-      const snap = findSnap(modelBoards(document), pointer.view, undefined, document.guides);
+      const snap = findSnap(modelBoards(document, this.editor.getState().showFronts), pointer.view, undefined, document.guides);
       if (!snap) return;
       const picked = pickToEdit(this.editor, pointer, snap);
       if (pickedCount(picked) === 0) return;
@@ -215,7 +215,7 @@ export class RotateTool implements Tool {
 
   private hoverAt(pointer: ToolPointer): void {
     const { document } = this.editor.getState();
-    const snap = findSnap(modelBoards(document), pointer.view, undefined, document.guides);
+    const snap = findSnap(modelBoards(document, this.editor.getState().showFronts), pointer.view, undefined, document.guides);
     this.marker = markerFor(snap);
     const selected = pickedCount(selectedPicked(this.editor)) > 0;
     this.editor.setHovered(selected || !snap?.boardId ? null : ownerId(snap.boardId));
@@ -227,7 +227,7 @@ export class RotateTool implements Tool {
     const { pivot, grab } = turning;
     // Before grabbing, the boards themselves can be snapped to. While turning, they are left out.
     const ids = new Set(pickedSolids(turning.picked).map((board) => board.id));
-    const solids = modelBoards(document);
+    const solids = modelBoards(document, this.editor.getState().showFronts);
     const boards = grab ? solids.filter((board) => !ids.has(board.id)) : solids;
     const snap = findSnap(boards, pointer.view, { kind: 'plane', axis, value: pivot[axis] }, document.guides);
     if (!snap) return;

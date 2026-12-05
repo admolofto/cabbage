@@ -1055,6 +1055,75 @@ kbd {
   font-weight: 600;
 }
 
+.front-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.front-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px 28px;
+  align-items: center;
+  gap: 4px;
+}
+
+.front-row select {
+  min-width: 0;
+}
+
+.front-row input[type='text'] {
+  width: 100%;
+  min-width: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.front-row .row-remove {
+  width: 28px;
+  height: 28px;
+  font-size: 16px;
+}
+
+.field.field-row select {
+  width: 132px;
+}
+
+.inspector.cabinet-panel {
+  width: min(316px, calc(100% - 24px));
+}
+
+.part-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 112px 72px;
+  align-items: center;
+  gap: 4px 4px;
+}
+
+.part-rows .part-name {
+  font-size: 13px;
+}
+
+.part-rows select {
+  min-width: 0;
+  width: 100%;
+}
+
+.drawer-sizes {
+  margin-top: 6px;
+}
+
+.front-actions {
+  display: flex;
+}
+
+.front-actions .quiet-button {
+  padding: 0 6px;
+}
+
 .inspector-note {
   color: var(--ink-soft);
   font-size: 13px;

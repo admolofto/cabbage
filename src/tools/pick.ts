@@ -23,7 +23,7 @@ export function selectedPicked(editor: Editor): Picked {
 
 /** What a click on a board selects: the board itself, or the cabinet it is part of. */
 export function ownerUnder(editor: Editor, pointer: ToolPointer, snap?: Snap | null): string | null {
-  const boards = modelBoards(editor.getState().document);
+  const boards = modelBoards(editor.getState().document, editor.getState().showFronts);
   const id = firstSurfaceHit(boards, pointer.view.ray)?.board.id ?? snap?.boardId;
   return id === undefined ? null : ownerId(id);
 }

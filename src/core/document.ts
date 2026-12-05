@@ -1,5 +1,5 @@
 import { tidyBoard, type Board, type FaceIndex } from './board';
-import { cabinetBoards, parseCabinet, type Cabinet } from './cabinet';
+import { cabinetBoards, isFrontBoard, parseCabinet, type Cabinet } from './cabinet';
 import { createId } from './id';
 import { DEFAULT_MATERIAL_ID, BUILT_IN_MATERIALS, parseMaterial, type Material } from './materials';
 import type { Axis, Vec3L } from './vec';
@@ -11,11 +11,11 @@ export { createId };
  * older shape too, so files and browser saves from earlier versions keep opening.
  *
  * 1: boards and guides. 2: adds the project name, materials, grain, and edge banding.
- * 3: adds cabinets.
+ * 3: adds cabinets. 4: adds doors and drawers to cabinets.
  */
-export const DOCUMENT_VERSION = 3;
+export const DOCUMENT_VERSION = 4;
 
-const OLDER_VERSIONS: readonly unknown[] = [1, 2];
+const OLDER_VERSIONS: readonly unknown[] = [1, 2, 3];
 
 export const DEFAULT_PROJECT_NAME = 'Untitled';
 
@@ -53,20 +53,30 @@ export const EMPTY_DOCUMENT: CabbageDocument = {
 };
 
 const solidCache = new WeakMap<CabbageDocument, readonly Board[]>();
+const frontlessCache = new WeakMap<CabbageDocument, readonly Board[]>();
 
 /**
  * Every board in the model: the ones that stand alone, then the ones each
  * cabinet is made of. This is what gets drawn, snapped to, and listed for
  * cutting. The same model always gives the very same list.
+ *
+ * With `fronts` false, the doors and drawer fronts of cabinets are left out,
+ * for looking into them. The cut list always takes every board.
  */
-export function modelBoards(document: CabbageDocument): readonly Board[] {
+export function modelBoards(document: CabbageDocument, fronts = true): readonly Board[] {
   if (document.cabinets.length === 0) return document.boards;
   let boards = solidCache.get(document);
   if (!boards) {
     boards = [...document.boards, ...document.cabinets.flatMap(cabinetBoards)];
     solidCache.set(document, boards);
   }
-  return boards;
+  if (fronts) return boards;
+  let frontless = frontlessCache.get(document);
+  if (!frontless) {
+    frontless = boards.filter((board) => !isFrontBoard(board));
+    frontlessCache.set(document, frontless);
+  }
+  return frontless;
 }
 
 /** A project name fit for a title and a file name. Empty names fall back to the default. */

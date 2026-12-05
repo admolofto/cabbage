@@ -1,6 +1,15 @@
 import { Vector3 } from 'three';
 import type { Board, Box } from '../core/board';
-import { cabinetBoards, cabinetBox, ownerId, pullCabinet, smallestAlong, type Cabinet } from '../core/cabinet';
+import {
+  cabinetBoards,
+  cabinetBox,
+  cabinetFacing,
+  isFrontBoard,
+  ownerId,
+  pullCabinet,
+  smallestAlong,
+  type Cabinet,
+} from '../core/cabinet';
 import { modelBoards, replaceBoards, replaceCabinets, type CabbageDocument } from '../core/document';
 import { dragStep, type Editor } from '../core/editor';
 import { parseLength } from '../core/parse-length';
@@ -199,15 +208,18 @@ export class PullTool implements Tool {
     const { ray } = pointer.view;
     const { document } = this.editor.getState();
     this.inside = false;
-    const hit = firstSurfaceHit(modelBoards(document), ray);
+    const hit = firstSurfaceHit(modelBoards(document, this.editor.getState().showFronts), ray);
     if (!hit) return null;
     const { board, axis, sign: side } = hit;
 
     let subject: Subject = { kind: 'board', board };
     const cabinet = document.cabinets.find((candidate) => candidate.id === board.cabinetId);
     if (cabinet) {
-      // Only a face on the outside of the cabinet stands for one of its sizes.
-      if (facePosition(board, axis, side) !== facePosition(cabinetBox(cabinet), axis, side)) {
+      // Only a face on the outside of the cabinet stands for one of its sizes. The face of a
+      // door or drawer front stands for the front of the case behind it.
+      const facing = cabinetFacing(cabinet);
+      const onFront = isFrontBoard(board) && axis === facing.axis && side === facing.sign;
+      if (!onFront && facePosition(board, axis, side) !== facePosition(cabinetBox(cabinet), axis, side)) {
         this.inside = true;
         return null;
       }
@@ -223,7 +235,7 @@ export class PullTool implements Tool {
     // What is being pulled never snaps to itself, but it still hides what is behind it.
     const own = this.boardsOf(subject);
     const owner = ownerId(own[0]!.id);
-    const others = modelBoards(document).filter((other) => ownerId(other.id) !== owner);
+    const others = modelBoards(document, this.editor.getState().showFronts).filter((other) => ownerId(other.id) !== owner);
     const snap = findSnap(others, pointer.view, { kind: 'line', axis, through: point }, document.guides, own);
     if (!snap) return;
     let offset = snap.point[axis] - point[axis];
