@@ -27,8 +27,32 @@ interface Piece {
 
 export type TrackSide = 'sheet' | 'measured' | 'remainder';
 
+export interface Rect {
+  x: Length;
+  y: Length;
+  w: Length;
+  h: Length;
+}
+
+/** Where a cut is on the sheet, for drawing it: x along the sheet, y across it. */
+export interface CutGeometry {
+  /** The piece being cut. */
+  piece: Rect;
+  /** What comes off (the measured side) and what is left. */
+  low: Rect;
+  high: Rect;
+  /** The edge the tape hooks on, as a coordinate across the cut: y for a rip, x for a crosscut. */
+  edge: Length;
+  /** Where the pencil marks go, the same way. The track's edge lines up on them. */
+  mark: Length;
+  /** The strip the blade takes out, the same way. */
+  kerfFrom: Length;
+  kerfTo: Length;
+}
+
 export interface CutInstruction {
   order: number;
+  geometry: CutGeometry;
   direction: SheetCut['direction'];
   /** The heading of the run of cuts this one belongs to, such as "Square up" or "Crosscut Strip 2". */
   group: string;
@@ -86,7 +110,23 @@ export interface InstructionContext {
   format: (length: Length) => string;
 }
 
+/** A piece that ends up holding no part: worth keeping, or scrap. */
+export interface Leftover extends Rect {
+  keep: boolean;
+  name: string;
+}
+
+export interface CutPlan {
+  steps: CutInstruction[];
+  leftovers: Leftover[];
+}
+
 export function cutInstructions(sheet: LaidOutSheet, context: InstructionContext): CutInstruction[] {
+  return cutPlan(sheet, context).steps;
+}
+
+/** The instructions for every cut on a sheet, and the offcuts and scrap left at the end. */
+export function cutPlan(sheet: LaidOutSheet, context: InstructionContext): CutPlan {
   const { cutting, letters, format } = context;
   const { kerf, narrow } = cutting;
   const keep = KEEP[context.system];
@@ -198,7 +238,7 @@ export function cutInstructions(sheet: LaidOutSheet, context: InstructionContext
     const from = edgeName(madeBy, rip, cut.order);
     let low: Piece;
     let high: Piece;
-    let instruction: Omit<CutInstruction, 'group' | 'sameAsBefore'>;
+    let instruction: Omit<CutInstruction, 'group' | 'sameAsBefore' | 'geometry'>;
 
     const trackName = !tracksDiffer
       ? null
@@ -298,6 +338,15 @@ export function cutInstructions(sheet: LaidOutSheet, context: InstructionContext
     const previous = instructions[instructions.length - 1];
     instructions.push({
       ...instruction,
+      geometry: {
+        piece: { x: parent.x, y: parent.y, w: parent.w, h: parent.h },
+        low: lowRect,
+        high: highRect,
+        edge: start,
+        mark: start + instruction.reading,
+        kerfFrom: lowEnd,
+        kerfTo: highStart,
+      },
       group,
       sameAsBefore:
         previous !== undefined &&
@@ -308,5 +357,20 @@ export function cutInstructions(sheet: LaidOutSheet, context: InstructionContext
     });
     pieces = [...pieces.slice(0, index), low, high, ...pieces.slice(index + 1)];
   }
-  return instructions;
+  const leftovers = pieces
+    .filter((piece) => piece.w > 0 && piece.h > 0 && partsIn(piece).length === 0)
+    .map((piece): Leftover => {
+      const short = Math.min(piece.w, piece.h);
+      const long = Math.max(piece.w, piece.h);
+      const keepIt = short >= keep.short && long >= keep.long;
+      return {
+        x: piece.x,
+        y: piece.y,
+        w: piece.w,
+        h: piece.h,
+        keep: keepIt,
+        name: keepIt ? `Offcut ${format(piece.h)} x ${format(piece.w)}` : 'Scrap',
+      };
+    });
+  return { steps: instructions, leftovers };
 }

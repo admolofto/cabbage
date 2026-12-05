@@ -13,7 +13,8 @@ import {
 import type { CabbageDocument } from '../core/document';
 import type { Editor } from '../core/editor';
 import { parseLength, parseLengthList } from '../core/parse-length';
-import { cutInstructions, type CutInstruction } from '../core/cut-instructions';
+import { cutPlan, type CutInstruction, type CutPlan } from '../core/cut-instructions';
+import { CutCloseUp } from './CutCloseUp';
 import { layOutGroup, type LaidOutSheet } from '../core/sheet-layout';
 import { formatLength, toMm, type UnitSettings } from '../core/units';
 import { CommitField } from './Inspector';
@@ -67,7 +68,6 @@ export function SheetLayouts({ editor, document, groups, highlighted, letters, u
     else editor.highlightParts([boardId], [ownerId(boardId)]);
   };
 
-  const format = (length: number) => formatLength(length, units);
   const setLength = (key: 'kerf' | 'trim' | 'narrow' | 'shortTrack' | 'longTrack') => (text: string) => {
     const value = parseLength(text, units.system);
     if (value !== null && value >= 0) editor.setCutting({ [key]: value });
@@ -158,29 +158,19 @@ export function SheetLayouts({ editor, document, groups, highlighted, letters, u
             )}
             <div className="sheet-list">
               {layout.sheets.map((sheet, sheetIndex) => (
-                <div key={sheetIndex} className="sheet-page">
-                  <figure className="sheet">
-                    <figcaption>
-                      Sheet {sheetIndex + 1} of {layout.sheets.length}
-                      <span>{Math.round(sheet.used * 100)}% used</span>
-                    </figcaption>
-                    <SheetDrawing
-                      sheet={sheet}
-                      settings={settings}
-                      scale={scale}
-                      color={group.material.color}
-                      grain={group.material.grain}
-                      highlighted={highlighted}
-                      letters={letters}
-                      units={units}
-                      onPick={pick}
-                    />
-                  </figure>
-                  <CutSteps
-                    steps={cutInstructions(sheet, { cutting: settings, system: units.system, letters, format })}
-                    format={format}
-                  />
-                </div>
+                <SheetPage
+                  key={sheetIndex}
+                  sheet={sheet}
+                  title={`Sheet ${sheetIndex + 1} of ${layout.sheets.length}`}
+                  settings={settings}
+                  scale={scale}
+                  color={group.material.color}
+                  grain={group.material.grain}
+                  highlighted={highlighted}
+                  letters={letters}
+                  units={units}
+                  onPick={pick}
+                />
               ))}
             </div>
           </section>
@@ -255,8 +245,9 @@ function SheetSizePicker({ materialName, size, custom, units, onChange }: SheetS
   );
 }
 
-interface SheetDrawingProps {
+interface SheetPageProps {
   sheet: LaidOutSheet;
+  title: string;
   settings: ResolvedCutting;
   scale: number;
   color: string;
@@ -267,59 +258,141 @@ interface SheetDrawingProps {
   onPick: (boardId: string) => void;
 }
 
+/** One sheet: its map on the left and its cuts in order on the right. Clicking a cut opens its close-up. */
+function SheetPage(props: SheetPageProps) {
+  const { sheet, title, settings, letters, units } = props;
+  const format = (length: number) => formatLength(length, units);
+  const plan = useMemo(
+    () => cutPlan(sheet, { cutting: settings, system: units.system, letters, format: (l) => formatLength(l, units) }),
+    [sheet, settings, units, letters],
+  );
+  const [open, setOpen] = useState<number | null>(null);
+  const step = open === null ? undefined : plan.steps.find((entry) => entry.order === open);
+  return (
+    <div className="sheet-page">
+      <figure className="sheet">
+        <figcaption>
+          {title}
+          <span>{Math.round(sheet.used * 100)}% used</span>
+        </figcaption>
+        <SheetDrawing {...props} plan={plan} selectedCut={open} onCut={setOpen} />
+      </figure>
+      <CutSteps steps={plan.steps} format={format} selectedCut={open} onCut={setOpen} />
+      {step && (
+        <CutCloseUp
+          step={step}
+          total={plan.steps.length}
+          sheetTitle={title}
+          settings={settings}
+          format={format}
+          onStep={(order) => setOpen(Math.min(plan.steps.length, Math.max(1, order)))}
+          onClose={() => setOpen(null)}
+          map={<SheetDrawing {...props} plan={plan} selectedCut={step.order} small />}
+        />
+      )}
+    </div>
+  );
+}
+
+interface SheetDrawingProps extends SheetPageProps {
+  plan: CutPlan;
+  selectedCut: number | null;
+  onCut?: (order: number) => void;
+  /** Drawn small inside a close-up: no labels, nothing to click, the piece being cut picked out. */
+  small?: boolean;
+}
+
 function SheetDrawing({
   sheet,
   settings,
-  scale,
+  scale: fullScale,
   color,
   grain,
   highlighted,
   letters,
   units,
   onPick,
+  plan,
+  selectedCut,
+  onCut,
+  small = false,
 }: SheetDrawingProps) {
+  const scale = small ? 220 / toMm(settings.sheet.length) : fullScale;
   const px = (length: number) => toMm(length) * scale;
   const width = px(settings.sheet.length);
   const height = px(settings.sheet.width);
-  // The sheet is drawn with y going up, the way it lies on the bench seen from above.
+  // The sheet is drawn with y going up, the way it lies on the bench seen from above: edge A along the bottom.
   const flipY = (y: number, h: number) => height - px(y) - px(h);
+  const format = (length: number) => formatLength(length, units);
+  const selected = selectedCut === null ? undefined : plan.steps.find((step) => step.order === selectedCut);
+
+  // Edge A and end B: the trim cuts if there are any, otherwise the factory edges.
+  const trimRip = plan.steps.find((step) => step.group === 'Square up' && step.direction === 'rip');
+  const trimCross = plan.steps.find((step) => step.group === 'Square up' && step.direction === 'cross');
+  const edgeA = trimRip ? trimRip.geometry.mark : 0;
+  const endB = trimCross ? trimCross.geometry.mark : 0;
 
   return (
     <svg
       className="sheet-drawing"
-      viewBox={`-1 -1 ${width + 2} ${height + 2}`}
-      width={width + 2}
-      height={height + 2}
+      data-small={small || undefined}
+      viewBox={`-14 -1 ${width + 16} ${height + 16}`}
+      width={width + 16}
+      height={height + 16}
       role="img"
-      aria-label={`${sheet.parts.length} parts`}
+      aria-label={`${sheet.parts.length} parts, ${sheet.cuts.length} cuts`}
     >
-      {grain && (
-        <pattern id="sheet-grain" width="40" height="7" patternUnits="userSpaceOnUse">
-          <path d="M0 3.5 H26" className="sheet-grain-line" />
+      <defs>
+        {grain && (
+          <pattern id="sheet-grain" width="40" height="7" patternUnits="userSpaceOnUse">
+            <path d="M0 3.5 H26" className="sheet-grain-line" />
+          </pattern>
+        )}
+        <pattern id="sheet-scrap" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <path d="M0 0 V6" className="sheet-scrap-line" />
         </pattern>
-      )}
+      </defs>
       <rect className="sheet-offcut" x={0} y={0} width={width} height={height} />
+      {plan.leftovers.map((left, index) => {
+        const x = px(left.x);
+        const y = flipY(left.y, left.h);
+        const w = px(left.w);
+        const h = px(left.h);
+        return (
+          <g key={index} className="sheet-leftover" data-keep={left.keep || undefined}>
+            <rect x={x} y={y} width={w} height={h} fill={left.keep ? undefined : 'url(#sheet-scrap)'} />
+            {left.keep && !small && w > 70 && h > 16 && (
+              <text x={x + w / 2} y={y + h / 2 + 3.5} textAnchor="middle" className="sheet-leftover-label">
+                {left.name}
+              </text>
+            )}
+          </g>
+        );
+      })}
       {sheet.parts.map((part) => {
         const x = px(part.x);
         const y = flipY(part.y, part.h);
         const w = px(part.w);
         const h = px(part.h);
-        const on = highlighted.has(part.boardId);
-        const size = `${formatLength(part.turned ? part.h : part.w, units)} x ${formatLength(part.turned ? part.w : part.h, units)}`;
-        const roomy = w > 56 && h > 26;
+        const on = !small && highlighted.has(part.boardId);
+        const size = `${format(part.turned ? part.h : part.w)} x ${format(part.turned ? part.w : part.h)}`;
+        const letter = letters.get(part.partKey) ?? '';
+        const roomy = !small && w > 56 && h > 26;
         return (
           <g
             key={part.boardId}
             className="sheet-part"
             data-highlighted={on || undefined}
-            onClick={() => onPick(part.boardId)}
+            onClick={small ? undefined : () => onPick(part.boardId)}
           >
-            <title>{`${letters.get(part.partKey) ?? ''} ${part.name}, ${size}`}</title>
+            <title>{`${letter} ${part.name}, ${size}`}</title>
             <rect x={x} y={y} width={w} height={h} style={on ? undefined : { fill: color }} />
-            {grain && <rect x={x} y={y} width={w} height={h} fill="url(#sheet-grain)" className="sheet-grain" />}
+            {grain && !small && (
+              <rect x={x} y={y} width={w} height={h} fill="url(#sheet-grain)" className="sheet-grain" />
+            )}
             {roomy && (
               <text x={x + w / 2} y={y + h / 2 - 2} textAnchor="middle" className="sheet-part-name">
-                {letters.get(part.partKey)} {part.name}
+                {letter} {part.name}
               </text>
             )}
             {roomy && (
@@ -327,24 +400,82 @@ function SheetDrawing({
                 {size}
               </text>
             )}
+            {!small && !roomy && w > 10 && h > 10 && (
+              <text x={x + w / 2} y={y + h / 2 + 4} textAnchor="middle" className="sheet-part-name">
+                {letter}
+              </text>
+            )}
           </g>
         );
       })}
-      {sheet.cuts.map((cut) => {
+      {selected && (
+        <rect
+          className="sheet-piece-picked"
+          x={px(selected.geometry.piece.x)}
+          y={flipY(selected.geometry.piece.y, selected.geometry.piece.h)}
+          width={px(selected.geometry.piece.w)}
+          height={px(selected.geometry.piece.h)}
+        />
+      )}
+      {/* The two edges everything is measured from, in heavy green. */}
+      <line className="sheet-edge" x1={0} y1={height - px(edgeA)} x2={width} y2={height - px(edgeA)} />
+      <line className="sheet-edge" x1={px(endB)} y1={height - px(edgeA)} x2={px(endB)} y2={0} />
+      {!small && (
+        <>
+          <text className="sheet-edge-label" x={width / 2} y={height + 12} textAnchor="middle">
+            Edge A
+          </text>
+          <text
+            className="sheet-edge-label"
+            x={-5}
+            y={height / 2}
+            textAnchor="middle"
+            transform={`rotate(-90 -5 ${height / 2})`}
+          >
+            End B
+          </text>
+        </>
+      )}
+      {plan.steps.map((step) => {
+        const cut = sheet.cuts.find((entry) => entry.order === step.order)!;
         const x1 = px(cut.x1);
         const x2 = px(cut.x2);
         const y1 = height - px(cut.y1);
         const y2 = height - px(cut.y2);
         const long = Math.hypot(x2 - x1, y2 - y1);
+        const isSelected = step.order === selectedCut;
+        if (small && !isSelected) return null;
+        const lx = (x1 + x2) / 2;
+        const ly = (y1 + y2) / 2;
         return (
-          <g key={cut.order} className="sheet-cut" data-direction={cut.direction} data-trim={cut.trim || undefined}>
+          <g
+            key={step.order}
+            className="sheet-cut"
+            data-direction={step.direction}
+            data-trim={cut.trim || undefined}
+            data-selected={isSelected || undefined}
+            onClick={onCut ? () => onCut(step.order) : undefined}
+          >
+            <title>{`Cut ${step.order}: ${format(step.reading)} from ${step.from.toLowerCase()}`}</title>
+            {/* A wide line nobody sees, so the cut is easy to click. */}
+            {onCut && <line className="sheet-cut-hit" x1={x1} y1={y1} x2={x2} y2={y2} />}
             <line x1={x1} y1={y1} x2={x2} y2={y2} />
-            {long > 18 && (
-              <g transform={`translate(${(x1 + x2) / 2} ${(y1 + y2) / 2})`}>
-                <circle r={6.5} />
+            {!small && long > 18 && (
+              <g transform={`translate(${lx} ${ly})`}>
+                <circle r={7} />
                 <text y={3} textAnchor="middle">
-                  {cut.order}
+                  {step.order}
                 </text>
+                {long > 60 && (
+                  <text
+                    className="sheet-cut-reading"
+                    x={step.direction === 'rip' ? 10 : 0}
+                    y={step.direction === 'rip' ? 3.5 : -10}
+                    textAnchor={step.direction === 'rip' ? 'start' : 'middle'}
+                  >
+                    {format(step.reading)}
+                  </text>
+                )}
               </g>
             )}
           </g>
@@ -357,10 +488,12 @@ function SheetDrawing({
 interface CutStepsProps {
   steps: readonly CutInstruction[];
   format: (length: number) => string;
+  selectedCut: number | null;
+  onCut: (order: number) => void;
 }
 
 /** The cuts for one sheet, in the order to make them, grouped by the piece being cut. */
-function CutSteps({ steps, format }: CutStepsProps) {
+function CutSteps({ steps, format, selectedCut, onCut }: CutStepsProps) {
   const total = steps.length;
   const groups: { heading: string; steps: CutInstruction[] }[] = [];
   for (const step of steps) {
@@ -390,7 +523,14 @@ function CutSteps({ steps, format }: CutStepsProps) {
             <th colSpan={4}>{group.heading}</th>
           </tr>
           {group.steps.map((step) => (
-            <tr key={step.order} data-direction={step.direction} data-trim={step.group === 'Square up' || undefined}>
+            <tr
+              key={step.order}
+              data-direction={step.direction}
+              data-trim={step.group === 'Square up' || undefined}
+              data-selected={step.order === selectedCut || undefined}
+              title="Click for a close-up of this cut"
+              onClick={() => onCut(step.order)}
+            >
               <td className="number">
                 <span className="cut-number">{step.order}</span>
                 <span className="cut-of">of {total}</span>
