@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cutInstructions, partLetter, type CutInstruction } from './cut-instructions';
+import { cutInstructions, cutPlan, partLetter, type CutInstruction } from './cut-instructions';
 import type { CutGroup, CutPart } from './cut-list';
 import { resolveCutting, type LayoutMode } from './cutting';
 import { BUILT_IN_MATERIALS } from './materials';
@@ -153,6 +153,27 @@ describe('cut instructions', () => {
         'Crosscut Strip 2',
       ]);
     }
+  });
+
+  it('says where each cut goes on the piece, and what is left at the end', () => {
+    const cutting = { ...resolveCutting(undefined, 'plywood', 'imperial'), layout: 'rip' as LayoutMode };
+    const [sheet] = layOutGroup(EXAMPLE, cutting).sheets;
+    const plan = cutPlan(sheet!, { cutting, system: 'imperial', letters: LETTERS, format });
+    const trim = inch(0, 1, 4);
+    const kerf = inch(0, 1, 8);
+    // Cut 3: the narrow strip, track on the big piece, so the marks are a kerf past the strip.
+    const three = plan.steps[2]!.geometry;
+    expect(three.edge).toBe(trim);
+    expect(three.mark).toBe(trim + inch(4) + kerf);
+    expect([three.kerfFrom, three.kerfTo]).toEqual([trim + inch(4), trim + inch(4) + kerf]);
+    // Cut 8: a side off Strip 2, measured from end B, track on the side.
+    const eight = plan.steps[7]!.geometry;
+    expect(eight.edge).toBe(trim);
+    expect(eight.mark).toBe(trim + inch(34.5));
+    expect(eight.piece.h).toBe(inch(23.75));
+    // One offcut worth keeping; the factory edges, the end of Strip 1 and the sliver after the bottom are scrap.
+    expect(plan.leftovers.filter((left) => left.keep).map((left) => left.name)).toEqual(['Offcut 19 3/4" x 95 3/4"']);
+    expect(plan.leftovers.filter((left) => !left.keep)).toHaveLength(4);
   });
 
   it('makes every part at its exact size when cut from the readings alone', () => {

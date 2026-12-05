@@ -1561,7 +1561,211 @@ kbd {
 }
 
 .sheet-cut {
+  cursor: pointer;
+}
+
+.sheet-drawing[data-small] .sheet-cut,
+.sheet-drawing[data-small] .sheet-part {
   pointer-events: none;
+}
+
+.sheet-edge {
+  stroke: #2b8a3e;
+  stroke-width: 3.5;
+  stroke-linecap: square;
+  pointer-events: none;
+}
+
+.sheet-edge-label {
+  font-size: 10px;
+  font-weight: 700;
+  fill: #2b8a3e;
+}
+
+.sheet-leftover rect {
+  fill: #f6f3ec;
+  stroke: #b7ab95;
+  stroke-width: 0.5;
+}
+
+.sheet-leftover:not([data-keep]) rect {
+  fill: url(#sheet-scrap);
+}
+
+.sheet-scrap-line {
+  stroke: #b7ab95;
+  stroke-width: 1;
+}
+
+.sheet-leftover-label {
+  font-size: 10px;
+  fill: #7a6d58;
+  pointer-events: none;
+}
+
+.sheet-piece-picked {
+  fill: none;
+  stroke: #d9480f;
+  stroke-width: 2.5;
+  pointer-events: none;
+}
+
+.cut-steps tbody tr:not(.cut-group) {
+  cursor: pointer;
+}
+
+.cut-steps tbody tr:not(.cut-group):hover {
+  background: var(--paper);
+}
+
+.cut-steps tbody tr[data-selected] {
+  background: #fdebd3;
+}
+
+/* The close-up of one cut */
+
+.dialog.closeup {
+  width: min(1000px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+}
+
+.closeup-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.closeup-header h2 span {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.closeup-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+  align-items: flex-start;
+}
+
+.closeup-drawing {
+  flex: 1 1 100%;
+  width: 100%;
+  max-height: 46vh;
+  height: auto;
+  overflow: visible;
+}
+
+.closeup-piece {
+  fill: #f3e6cf;
+  stroke: #4d4031;
+  stroke-width: 1;
+}
+
+.closeup-low {
+  fill: #e8f3e3;
+}
+
+.closeup-track {
+  fill: #3a3f44;
+  fill-opacity: 0.28;
+}
+
+.closeup-kerf {
+  fill: #c92a2a;
+}
+
+.closeup-edge {
+  stroke: #2b8a3e;
+  stroke-width: 5;
+  stroke-linecap: square;
+}
+
+.closeup-cut {
+  stroke: #c92a2a;
+  stroke-width: 1;
+  stroke-dasharray: 5 3;
+}
+
+.closeup-mark {
+  stroke: #111;
+  stroke-width: 2.5;
+}
+
+.closeup-dim line {
+  stroke: #1c64d1;
+  stroke-width: 1.5;
+}
+
+.closeup-dim text {
+  fill: #1c64d1;
+  font-size: 22px;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 4px;
+}
+
+.closeup-label {
+  font-size: 18px;
+  font-weight: 600;
+  fill: #2c241b;
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 3px;
+}
+
+.closeup-track-label {
+  fill: #fff;
+  stroke: #3a3f44;
+  font-size: 14px;
+}
+
+.closeup-label-soft {
+  font-weight: 400;
+  fill: #6b5a43;
+}
+
+.closeup-caption {
+  font-size: 17px;
+  fill: var(--ink-soft);
+}
+
+.closeup-facts {
+  flex: 1 1 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px 20px;
+  margin: 0;
+  font-size: 14px;
+}
+
+.closeup-facts dt {
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.closeup-facts dd {
+  margin: 0;
+}
+
+.closeup-reading {
+  font-size: 22px;
+}
+
+.closeup-footer {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 8px;
+}
+
+.closeup-nav {
+  display: flex;
+  gap: 6px;
 }
 
 .sheet-cut line {
@@ -1580,6 +1784,53 @@ kbd {
 
 .sheet-cut[data-trim] line {
   stroke: #888;
+}
+
+.sheet-cut-hit {
+  stroke: transparent !important;
+  stroke-width: 10 !important;
+  stroke-dasharray: none !important;
+}
+
+.sheet-cut[data-selected] line:not(.sheet-cut-hit) {
+  stroke-width: 3;
+  stroke-dasharray: none;
+}
+
+.sheet-cut-reading {
+  font-size: 9px !important;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 3px;
+}
+
+.sheet-cut[data-direction='rip'] text {
+  fill: #1c64d1 !important;
+}
+
+.sheet-cut[data-direction='rip'] circle {
+  stroke: #1c64d1 !important;
+}
+
+.sheet-cut[data-direction='cross'] text {
+  fill: #c2570c !important;
+}
+
+.sheet-cut[data-direction='cross'] circle {
+  stroke: #c2570c !important;
+}
+
+.sheet-cut[data-trim] text {
+  fill: #777 !important;
+}
+
+.sheet-cut[data-trim] circle {
+  stroke: #777 !important;
+}
+
+.sheet-cut[data-selected] circle {
+  stroke-width: 2.5;
 }
 
 .sheet-cut circle {
