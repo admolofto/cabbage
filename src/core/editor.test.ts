@@ -119,6 +119,46 @@ describe('parts picked out from the cut list', () => {
   });
 });
 
+describe('resizing boards', () => {
+  it('changes the side that is that dimension, as one undo step, and keeps the grain', () => {
+    const editor = new Editor();
+    editor.addBoards([board('a')], 'Add');
+    // 24 x 12 x 3/4, grain along x (the longer side).
+    expect(editor.resizeBoards(['a'], 'length', inchFraction(30))).toBe(true);
+    expect(editor.getState().document.boards[0]!.size).toEqual([inchFraction(30), inchFraction(12), inchFraction(0, 3, 4)]);
+    expect(editor.getState().undoLabel).toBe('Resize');
+
+    // Width past the length: y becomes the longer side, but the grain still runs along x.
+    editor.resizeBoards(['a'], 'width', inchFraction(40));
+    const wide = editor.getState().document.boards[0]!;
+    expect(wide.size).toEqual([inchFraction(30), inchFraction(40), inchFraction(0, 3, 4)]);
+    expect(wide.grain).toBe(0);
+    expect(wide.min).toEqual([0, 0, 0]);
+
+    editor.resizeBoards(['a'], 'thickness', mm(18));
+    expect(editor.getState().document.boards[0]!.size[2]).toBe(mm(18));
+
+    editor.undo();
+    expect(editor.getState().document.boards[0]!.size[2]).toBe(inchFraction(0, 3, 4));
+  });
+
+  it('turns down sizes that are not above zero, and does nothing when nothing changes', () => {
+    const editor = new Editor();
+    editor.addBoards([board('a')], 'Add');
+    expect(editor.resizeBoards(['a'], 'length', 0)).toBe(false);
+    expect(editor.resizeBoards(['a'], 'width', -5)).toBe(false);
+    expect(editor.resizeBoards(['a'], 'length', inchFraction(24))).toBe(false);
+  });
+
+  it('resizes several boards at once', () => {
+    const editor = new Editor();
+    editor.addBoards([board('a'), board('b', 'Board 2')], 'Add');
+    editor.resizeBoards(['a', 'b'], 'width', inchFraction(16));
+    expect(editor.getState().document.boards.map((item) => item.size[1])).toEqual([inchFraction(16), inchFraction(16)]);
+    expect(editor.getState().undoLabel).toBe('Resize of 2 boards');
+  });
+});
+
 describe('cutting settings', () => {
   it('are saved with the project, undo, and survive a round trip', () => {
     const editor = new Editor();
