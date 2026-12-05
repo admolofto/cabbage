@@ -539,8 +539,10 @@ function HelpCard({ onClose, onAddSample }: { onClose: () => void; onAddSample: 
         Board <kbd>B</kbd>
       </h3>
       <p>
-        Click a corner, click the opposite corner, then set the thickness or press Enter. Type{' '}
-        <kbd>24, 34 1/2</kbd> for both sizes. Arrow keys stand the board up.
+        Click a start point and draw the first edge, then sweep it out and click for the width. That makes a
+        board of the picked thickness; use Push/Pull to raise it. Type <kbd>24</kbd> for each length, or{' '}
+        <kbd>24, 12</kbd> for both at once. Sweep straight up from an end of the edge, or press{' '}
+        <kbd>↑</kbd>, to stand it up.
       </p>
 
       <h3>

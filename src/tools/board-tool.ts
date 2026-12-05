@@ -3,11 +3,12 @@ import { createId, modelBoards, nextBoardName, type CabbageDocument } from '../c
 import type { Editor } from '../core/editor';
 import { parseLength, parseLengthList } from '../core/parse-length';
 import { formatLength, type Length } from '../core/units';
-import { AXIS_NAMES, otherAxes, withAxis, type Axis, type Vec3L } from '../core/vec';
+import { AXES, AXIS_NAMES, otherAxes, withAxis, type Axis, type Vec3L } from '../core/vec';
 import { findSnap, toMillimeters, type Snap } from '../inference/inference';
 import { DRAG_THRESHOLD, quantize, sign, stepNear } from './steps';
 import {
   NO_PREVIEW,
+  axisMarker,
   markerFor,
   type DimensionLabel,
   type SnapMarker,
@@ -17,72 +18,89 @@ import {
 } from './tool';
 
 /**
- * Draws a board in three steps: click a corner, click the opposite corner of
- * its face, then set the thickness.
+ * Draws a board as one action in two parts, the way a cut line is laid out:
+ * click a start point and draw the first edge along an axis, then sweep out
+ * from that edge to set the width. The second click makes a board of the
+ * thickness picked for new boards. Raising it to a height or a different
+ * thickness is a separate action with Push/Pull, or a typed thickness right
+ * after drawing.
  *
- * The face is drawn flat on the floor, or on whatever board face the first
- * click landed on. Arrow keys stand it up instead: Right for a face square to
- * the X axis, Left for Y, Up for flat, Down to go back to automatic. Every
- * step also takes a typed measurement.
+ * The edge follows whichever axis the cursor heads along, preferring the
+ * floor or the face it started on. The sweep goes square to the edge, either
+ * way. Arrow keys lock an axis: Right for X, Left for Y, Up for Z, Down to go
+ * back to automatic. Each part also takes a typed length.
  */
 
 interface IdlePhase {
   kind: 'idle';
 }
 
-interface FacePhase {
-  kind: 'face';
+/** Where the drawing started, and what it started on. */
+interface Origin {
   start: Vec3L;
-  /** The plane the first click suggested. */
-  autoAxis: Axis;
-  /** The plane chosen with the arrow keys, if any. */
-  lockedAxis: Axis | null;
+  /** The axis square to the floor or the board face the first click landed on. */
+  planeAxis: Axis;
   /** When the first click was on a board face, the side that face looks toward. */
   outward: 1 | -1 | 0;
-  corner: Vec3L;
+}
+
+interface LinePhase extends Origin {
+  kind: 'line';
+  lockedAxis: Axis | null;
+  /** The axis the edge follows, once the cursor heads along one. */
+  axis: Axis | null;
+  end: Vec3L;
   /** Where the button went down, to tell a click from a drag. */
   pressedAt: { x: number; y: number } | null;
 }
 
-interface ThicknessPhase {
-  kind: 'thickness';
-  /** The drawn face, with zero extent along `axis`. */
-  face: Box;
-  axis: Axis;
-  /** Signed thickness: positive grows toward larger coordinates. Never zero. */
-  thickness: Length;
-  /** The corner the thickness is measured from. */
-  anchor: Vec3L;
-  /** Where the cursor was when this step began. The default holds until it moves away. */
-  enteredAt: { x: number; y: number };
-  moved: boolean;
+interface WidthPhase extends Origin {
+  kind: 'width';
+  lineAxis: Axis;
+  end: Vec3L;
+  lockedAxis: Axis | null;
+  /** The axis the edge is swept along, once the cursor heads along one. */
+  axis: Axis | null;
+  /** Signed width along `axis`. Zero until the cursor moves off the edge. */
+  width: Length;
 }
 
-type Phase = IdlePhase | FacePhase | ThicknessPhase;
+type Phase = IdlePhase | LinePhase | WidthPhase;
 
 /** The board just drawn, kept so a typed thickness can still correct it. */
 interface LastBoard {
   board: Board;
   face: Box;
-  /** The axis the face was pulled along, which is not always the board's thickness. */
+  /** The axis the face was given its thickness along. */
   axis: Axis;
   direction: 1 | -1;
   /** The model as it stood with this board in it. Any other change ends the chance to correct it. */
   document: CabbageDocument;
 }
 
-const DEFAULT_HOLD = 4;
-const DETENT_PIXELS = 7;
+/**
+ * Leaving the floor or the starting face takes a clear move: the axis square
+ * to it counts as this many times farther from the cursor, plus a few pixels.
+ */
+const OFF_PLANE_PENALTY = 1.5;
+const OFF_PLANE_PIXELS = 4;
+
+const ARROW_AXES: Record<string, Axis | null> = { ArrowRight: 0, ArrowLeft: 1, ArrowUp: 2, ArrowDown: null };
 
 const HINTS = {
-  idle: 'Click to place the first corner of a board.',
-  face: 'Click the opposite corner, or type two sizes such as 24, 34 1/2. Arrow keys stand the board up.',
-  thickness: 'Move to set the thickness and click, or type one. Enter keeps the thickness shown.',
+  idle: 'Click to start the first edge of a board.',
+  line: 'Draw the first edge and click, or type its length. Two lengths such as 24, 12 make the board at once.',
+  width: 'Sweep out from the edge and click, or type the width. Use Push/Pull to raise it after.',
 } as const;
 
 /** True for a point along an edge or a guide, which is free in one direction. */
 function onLine(snap: Snap): boolean {
   return snap.kind === 'edge' || snap.kind === 'guide';
+}
+
+/** The axis that is neither of two different axes. */
+function thirdAxis(a: Axis, b: Axis): Axis {
+  return (3 - a - b) as Axis;
 }
 
 export class BoardTool implements Tool {
@@ -109,8 +127,8 @@ export class BoardTool implements Tool {
     this.lastPointer = pointer;
     const phase = this.phase;
     if (phase.kind === 'idle') this.moveIdle(pointer);
-    else if (phase.kind === 'face') this.moveFace(phase, pointer);
-    else this.moveThickness(phase, pointer);
+    else if (phase.kind === 'line') this.moveLine(phase, pointer);
+    else this.moveWidth(phase, pointer);
     this.report();
   }
 
@@ -122,32 +140,33 @@ export class BoardTool implements Tool {
       const onFace = this.hover.kind === 'face' ? this.hover.face : undefined;
       this.lastBoard = null;
       this.phase = {
-        kind: 'face',
+        kind: 'line',
         start: this.hover.point,
-        autoAxis: onFace?.axis ?? 2,
-        lockedAxis: null,
+        planeAxis: onFace?.axis ?? 2,
         outward: onFace?.sign ?? 0,
-        corner: this.hover.point,
+        lockedAxis: null,
+        axis: null,
+        end: this.hover.point,
         pressedAt: { ...pointer.view.cursor },
       };
-    } else if (phase.kind === 'face') {
-      this.finishFace(phase, pointer);
+    } else if (phase.kind === 'line') {
+      this.finishLine(phase);
     } else {
-      this.finishBoard(phase);
+      this.finishWidth(phase, pointer);
     }
     this.report();
   }
 
   pointerUp(pointer: ToolPointer): void {
     const phase = this.phase;
-    if (phase.kind !== 'face' || !phase.pressedAt) return;
+    if (phase.kind !== 'line' || !phase.pressedAt) return;
     const { x, y } = pointer.view.cursor;
     const dragged = Math.hypot(x - phase.pressedAt.x, y - phase.pressedAt.y) > DRAG_THRESHOLD;
     phase.pressedAt = null;
-    // Press, drag, and release draws the face in one motion, the same as two clicks.
+    // Press, drag, and release draws the edge in one motion, the same as two clicks.
     if (dragged) {
       this.pointerMove(pointer);
-      this.finishFace(phase, pointer);
+      this.finishLine(phase);
       this.report();
     }
   }
@@ -161,27 +180,15 @@ export class BoardTool implements Tool {
 
   keyDown(key: string): boolean {
     const phase = this.phase;
-    if (phase.kind === 'face') {
-      const axisForKey: Record<string, Axis | null> = {
-        ArrowRight: 0,
-        ArrowLeft: 1,
-        ArrowUp: 2,
-        ArrowDown: null,
-      };
-      if (!(key in axisForKey)) return false;
-      const axis = axisForKey[key]!;
-      // Pressing the same arrow again releases the lock.
-      phase.lockedAxis = axis === null || phase.lockedAxis === axis ? null : axis;
-      if (this.lastPointer) this.moveFace(phase, this.lastPointer);
-      this.report();
-      return true;
-    }
-    if (phase.kind === 'thickness' && key === 'Enter') {
-      this.finishBoard(phase);
-      this.report();
-      return true;
-    }
-    return false;
+    if (phase.kind === 'idle' || !(key in ARROW_AXES)) return false;
+    const axis = ARROW_AXES[key]!;
+    // The sweep cannot go along the edge itself.
+    if (phase.kind === 'width' && axis === phase.lineAxis) return true;
+    // Pressing the same arrow again releases the lock.
+    phase.lockedAxis = axis === null || phase.lockedAxis === axis ? null : axis;
+    if (this.lastPointer) this.pointerMove(this.lastPointer);
+    this.report();
+    return true;
   }
 
   acceptsMeasurement(): boolean {
@@ -200,23 +207,20 @@ export class BoardTool implements Tool {
     const { units } = this.editor.getState();
     const phase = this.phase;
 
-    if (phase.kind === 'face') {
+    if (phase.kind === 'line') {
       const sizes = parseLengthList(text, units.system);
       if (!sizes || sizes.length > 2) return false;
-      const axis = phase.lockedAxis ?? phase.autoAxis;
-      const [u, v] = otherAxes(axis);
-      let corner = phase.corner;
-      for (const [index, along] of [u, v].entries()) {
-        const size = sizes[index];
-        if (size === null || size === undefined) continue;
-        if (size === 0) return false;
-        // A typed size goes the way the cursor is already heading.
-        const direction = sign(corner[along] - phase.start[along]) * sign(size);
-        corner = withAxis(corner, along, phase.start[along] + direction * Math.abs(size));
-      }
-      if (corner[u] === phase.start[u] || corner[v] === phase.start[v]) return false;
-      phase.corner = corner;
-      this.beginThickness(phase, this.lastPointer);
+      const [length, width] = sizes;
+      if (length === 0 || width === 0) return false;
+      const axis = phase.axis ?? phase.lockedAxis ?? otherAxes(phase.planeAxis)[0];
+      // A typed length goes the way the cursor is already heading.
+      const end =
+        length === null || length === undefined
+          ? phase.end
+          : withAxis(phase.start, axis, phase.start[axis] + sign(phase.end[axis] - phase.start[axis]) * sign(length) * Math.abs(length));
+      if (end[axis] === phase.start[axis]) return false;
+      const widthPhase = this.beginWidth({ ...phase, axis, end });
+      if (width !== null && width !== undefined) this.applyWidth(widthPhase, width);
       this.report();
       return true;
     }
@@ -224,16 +228,15 @@ export class BoardTool implements Tool {
     const value = parseLength(text, units.system);
     if (value === null || value === 0) return false;
 
-    if (phase.kind === 'thickness') {
-      phase.thickness = sign(phase.thickness) * sign(value) * Math.abs(value);
-      this.finishBoard(phase);
+    if (phase.kind === 'width') {
+      this.applyWidth(phase, value);
       this.report();
       return true;
     }
 
     const last = this.correctable();
     if (last) {
-      // Retyping right after drawing corrects the board instead of starting over.
+      // Retyping right after drawing corrects the thickness instead of starting over.
       const { face, direction, axis } = last;
       const board = tidyBoard({
         ...last.board,
@@ -248,10 +251,18 @@ export class BoardTool implements Tool {
   }
 
   cancel(): boolean {
-    if (this.phase.kind === 'idle') return false;
-    this.phase = { kind: 'idle' };
-    this.marker = null;
-    if (this.lastPointer) this.moveIdle(this.lastPointer);
+    const phase = this.phase;
+    if (phase.kind === 'idle') return false;
+    if (phase.kind === 'width') {
+      // Back to the first edge, still anchored at the same start.
+      const { start, planeAxis, outward, lineAxis, end } = phase;
+      this.phase = { kind: 'line', start, planeAxis, outward, lockedAxis: null, axis: lineAxis, end, pressedAt: null };
+      if (this.lastPointer) this.moveLine(this.phase, this.lastPointer);
+    } else {
+      this.phase = { kind: 'idle' };
+      this.marker = null;
+      if (this.lastPointer) this.moveIdle(this.lastPointer);
+    }
     this.report();
     return true;
   }
@@ -261,24 +272,29 @@ export class BoardTool implements Tool {
     if (phase.kind === 'idle') {
       return this.marker ? { ...NO_PREVIEW, marker: this.marker } : NO_PREVIEW;
     }
-    if (phase.kind === 'face') {
-      const axis = phase.lockedAxis ?? phase.autoAxis;
-      const [u, v] = otherAxes(axis);
-      const { start, corner } = phase;
-      const alongU = withAxis(start, u, corner[u]);
-      const alongV = withAxis(start, v, corner[v]);
-      const dimensions: DimensionLabel[] = [];
-      if (corner[u] !== start[u]) dimensions.push({ from: start, to: alongU, text: this.format(corner[u] - start[u]) });
-      if (corner[v] !== start[v]) dimensions.push({ from: alongU, to: corner, text: this.format(corner[v] - start[v]) });
-      return { ...NO_PREVIEW, marker: this.marker, outline: [start, alongU, corner, alongV], dimensions };
+    if (phase.kind === 'line') {
+      const { start, end, axis } = phase;
+      if (axis === null || end[axis] === start[axis]) return { ...NO_PREVIEW, marker: this.marker };
+      return {
+        ...NO_PREVIEW,
+        marker: this.marker,
+        lines: [{ from: start, to: end, axis }],
+        dimensions: [{ from: start, to: end, text: this.format(end[axis] - start[axis]) }],
+      };
     }
-    const box = this.solid(phase.face, phase.axis, phase.thickness);
-    const top = withAxis(phase.anchor, phase.axis, phase.anchor[phase.axis] + phase.thickness);
+    const { start, end, lineAxis } = phase;
+    const edge: DimensionLabel = { from: start, to: end, text: this.format(end[lineAxis] - start[lineAxis]) };
+    if (phase.axis === null || phase.width === 0) {
+      return { ...NO_PREVIEW, marker: this.marker, lines: [{ from: start, to: end, axis: lineAxis }], dimensions: [edge] };
+    }
+    const far = withAxis(end, phase.axis, end[phase.axis] + phase.width);
+    const shape = this.shape(phase, phase.axis, phase.width, this.lastPointer);
     return {
       ...NO_PREVIEW,
       marker: this.marker,
-      boxes: [box],
-      dimensions: [{ from: phase.anchor, to: top, text: this.format(phase.thickness) }],
+      outline: [start, end, far, withAxis(start, phase.axis, start[phase.axis] + phase.width)],
+      boxes: [this.solid(shape.face, shape.axis, shape.thickness)],
+      dimensions: [edge, { from: end, to: far, text: this.format(phase.width) }],
     };
   }
 
@@ -304,104 +320,186 @@ export class BoardTool implements Tool {
     this.marker = markerFor(snap);
   }
 
-  private moveFace(phase: FacePhase, pointer: ToolPointer): void {
+  /**
+   * Follows the cursor along whichever of the allowed axes passes closest to
+   * it on screen, from a point. Axes square to the starting plane need a
+   * clearer move to win. A snap carried onto the axis keeps its exact place;
+   * otherwise the length lands on a round step.
+   */
+  private follow(
+    pointer: ToolPointer,
+    through: Vec3L,
+    axes: readonly Axis[],
+    reluctant: Axis | null,
+  ): { axis: Axis; point: Vec3L; snap: Snap } | null {
     const { document } = this.editor.getState();
-    const axis = phase.lockedAxis ?? phase.autoAxis;
-    const constraint = { kind: 'plane', axis, value: phase.start[axis] } as const;
-    const snap = findSnap(modelBoards(document, this.editor.getState().showFronts), pointer.view, constraint, document.guides);
-    if (!snap) return;
-    let corner = snap.point;
-    // Whatever the snap left free lands on round sizes: both directions of a
-    // free point, or the one direction along an edge.
-    const free = snap.kind === 'free' ? otherAxes(axis) : onLine(snap) ? [snap.edgeAxis] : [];
-    for (const along of free) {
-      if (along === undefined || along === axis) continue;
-      const step = this.stepNear(pointer, snap.point, along);
-      corner = withAxis(corner, along, phase.start[along] + quantize(corner[along] - phase.start[along], step));
+    const boards = modelBoards(document, this.editor.getState().showFronts);
+    const { view } = pointer;
+    let best: { axis: Axis; point: Vec3L; snap: Snap; score: number } | null = null;
+    for (const axis of axes) {
+      const snap = findSnap(boards, view, { kind: 'line', axis, through }, document.guides);
+      if (!snap) continue;
+      const free = snap.kind === 'free' || (onLine(snap) && snap.edgeAxis === axis);
+      const point = free
+        ? withAxis(snap.point, axis, through[axis] + quantize(snap.point[axis] - through[axis], this.stepNear(pointer, snap.point, axis)))
+        : snap.point;
+      const screen = view.project(toMillimeters(point));
+      if (!screen) continue;
+      const pixels = Math.hypot(screen.x - view.cursor.x, screen.y - view.cursor.y);
+      const score = axis === reluctant && axes.length > 1 ? pixels * OFF_PLANE_PENALTY + OFF_PLANE_PIXELS : pixels;
+      if (!best || score < best.score) best = { axis, point, snap, score };
     }
-    phase.corner = corner;
-    this.marker = markerFor(snap);
+    return best;
   }
 
-  private finishFace(phase: FacePhase, pointer: ToolPointer): void {
-    const axis = phase.lockedAxis ?? phase.autoAxis;
-    const [u, v] = otherAxes(axis);
-    if (phase.corner[u] === phase.start[u] || phase.corner[v] === phase.start[v]) return;
-    this.beginThickness(phase, pointer);
+  private moveLine(phase: LinePhase, pointer: ToolPointer): void {
+    const axes = phase.lockedAxis !== null ? [phase.lockedAxis] : AXES;
+    const found = this.follow(pointer, phase.start, axes, phase.planeAxis);
+    if (!found) return;
+    phase.axis = found.axis;
+    phase.end = withAxis(phase.start, found.axis, found.point[found.axis]);
+    this.marker = found.snap.kind === 'free' ? axisMarker(phase.end, found.axis) : markerFor(found.snap);
   }
 
-  private beginThickness(phase: FacePhase, pointer: ToolPointer | null): void {
-    const { stock } = this.editor.getState();
-    const axis = phase.lockedAxis ?? phase.autoAxis;
-    const plane = phase.start[axis];
+  private finishLine(phase: LinePhase): void {
+    if (phase.axis === null || phase.end[phase.axis] === phase.start[phase.axis]) return;
+    this.beginWidth(phase);
+  }
 
-    // Grow away from the face it was drawn on, up from the floor, or otherwise toward the viewer.
-    let direction: 1 | -1;
-    if (phase.outward !== 0 && axis === phase.autoAxis && phase.lockedAxis === null) direction = phase.outward;
-    else if (axis === 2 && plane === 0) direction = 1;
-    else direction = pointer && pointer.cameraDirection.getComponent(axis) > 0 ? -1 : 1;
-
-    this.phase = {
-      kind: 'thickness',
-      face: boxFromCorners(phase.start, phase.corner),
-      axis,
-      thickness: direction * stock.thickness,
-      anchor: phase.corner,
-      enteredAt: pointer ? { ...pointer.view.cursor } : { x: Infinity, y: Infinity },
-      moved: false,
+  private beginWidth(phase: LinePhase): WidthPhase {
+    const { start, planeAxis, outward, end } = phase;
+    const width: WidthPhase = {
+      kind: 'width',
+      start,
+      planeAxis,
+      outward,
+      lineAxis: phase.axis!,
+      end,
+      lockedAxis: null,
+      axis: null,
+      width: 0,
     };
+    this.phase = width;
     this.marker = null;
+    if (this.lastPointer) this.moveWidth(width, this.lastPointer);
+    return width;
   }
 
-  private moveThickness(phase: ThicknessPhase, pointer: ToolPointer): void {
-    const { cursor } = pointer.view;
-    if (!phase.moved) {
-      const travelled = Math.hypot(cursor.x - phase.enteredAt.x, cursor.y - phase.enteredAt.y);
-      if (travelled < DEFAULT_HOLD) return;
-      phase.moved = true;
+  /**
+   * Sweeps the edge out square to itself. On the floor or a board face the
+   * sweep stays on that surface, unless the cursor heads straight off it from
+   * one end of the edge, or an arrow key locks the way. An edge that stands
+   * square to its surface sweeps whichever way along the level the cursor goes.
+   */
+  private moveWidth(phase: WidthPhase, pointer: ToolPointer): void {
+    const { start, end, lineAxis, planeAxis } = phase;
+    const { document } = this.editor.getState();
+    const boards = modelBoards(document, this.editor.getState().showFronts);
+    const { view } = pointer;
+
+    // The point on the edge nearest the cursor, so the whole edge moves out together.
+    const along = findSnap([], view, { kind: 'line', axis: lineAxis, through: start });
+    const low = Math.min(start[lineAxis], end[lineAxis]);
+    const high = Math.max(start[lineAxis], end[lineAxis]);
+    const at = along ? Math.min(high, Math.max(low, along.point[lineAxis])) : end[lineAxis];
+    const through = withAxis(start, lineAxis, at);
+
+    const settle = (axis: Axis, snap: Snap, from: Vec3L): void => {
+      const free = snap.kind === 'free' || (onLine(snap) && snap.edgeAxis === axis);
+      const offset = snap.point[axis] - start[axis];
+      phase.axis = axis;
+      phase.width = free ? quantize(offset, this.stepNear(pointer, snap.point, axis)) : offset;
+      const tip = withAxis(from, axis, start[axis] + phase.width);
+      this.marker = phase.width === 0 ? null : free ? axisMarker(tip, axis) : markerFor(snap);
+    };
+
+    if (phase.lockedAxis !== null) {
+      const snap = findSnap(boards, view, { kind: 'line', axis: phase.lockedAxis, through }, document.guides);
+      if (snap) settle(phase.lockedAxis, snap, through);
+      return;
     }
 
-    const { document, stock } = this.editor.getState();
-    const { axis, anchor } = phase;
-    const snap = findSnap(modelBoards(document, this.editor.getState().showFronts), pointer.view, { kind: 'line', axis, through: anchor }, document.guides);
-    if (!snap) return;
-    let thickness = snap.point[axis] - anchor[axis];
-    this.marker = markerFor(snap);
-
-    if (snap.kind === 'free' || (onLine(snap) && snap.edgeAxis === axis)) {
-      thickness = quantize(thickness, this.stepNear(pointer, snap.point, axis));
-      // The usual sheet thickness is easy to land on: the cursor sticks to it when close.
-      const usual = sign(thickness || phase.thickness) * stock.thickness;
-      const usualPoint = pointer.view.project(toMillimeters(withAxis(anchor, axis, anchor[axis] + usual)));
-      const here = pointer.view.project(toMillimeters(snap.point));
-      if (usualPoint && here && Math.hypot(usualPoint.x - here.x, usualPoint.y - here.y) < DETENT_PIXELS) {
-        thickness = usual;
+    if (lineAxis !== planeAxis) {
+      // Straight off the surface from either end of the edge.
+      for (const corner of [end, start]) {
+        const up = findSnap([], view, { kind: 'line', axis: planeAxis, through: corner });
+        if (!up || up.point[planeAxis] === corner[planeAxis]) continue;
+        const screen = view.project(toMillimeters(up.point));
+        if (screen && Math.hypot(screen.x - view.cursor.x, screen.y - view.cursor.y) <= view.tolerance) {
+          settle(planeAxis, up, corner);
+          return;
+        }
       }
+      const across = thirdAxis(lineAxis, planeAxis);
+      const snap = findSnap(boards, view, { kind: 'plane', axis: planeAxis, value: start[planeAxis] }, document.guides);
+      if (snap) settle(across, snap, withAxis(snap.point, across, start[across]));
+      return;
     }
-    if (thickness !== 0) phase.thickness = thickness;
+
+    // An edge standing off its surface sweeps flat across the view: of the two
+    // upright planes through the edge, the one the cursor is beside and that
+    // faces the viewer more squarely.
+    let best: { axis: Axis; snap: Snap; score: number } | null = null;
+    for (const axis of otherAxes(lineAxis)) {
+      const normal = thirdAxis(lineAxis, axis);
+      const snap = findSnap(boards, view, { kind: 'plane', axis: normal, value: start[normal] }, document.guides);
+      if (!snap) continue;
+      const beside = snap.point[lineAxis] >= low && snap.point[lineAxis] <= high;
+      const score = (beside ? 0 : 1) - Math.abs(pointer.cameraDirection.getComponent(normal)) / 2;
+      if (!best || score < best.score) best = { axis, snap, score };
+    }
+    if (best) settle(best.axis, best.snap, withAxis(best.snap.point, best.axis, start[best.axis]));
   }
 
-  private finishBoard(phase: ThicknessPhase): void {
+  private applyWidth(phase: WidthPhase, value: Length): void {
+    const axis = phase.lockedAxis ?? (phase.width !== 0 && phase.axis !== null ? phase.axis : this.defaultWidthAxis(phase));
+    phase.axis = axis;
+    // A typed width goes the way the cursor is already heading.
+    phase.width = sign(phase.width) * sign(value) * Math.abs(value);
+    this.finishWidth(phase, this.lastPointer);
+  }
+
+  /** Before the cursor has picked a way, a typed width stays on the floor or the starting face. */
+  private defaultWidthAxis(phase: WidthPhase): Axis {
+    if (phase.lineAxis !== phase.planeAxis) return thirdAxis(phase.lineAxis, phase.planeAxis);
+    return otherAxes(phase.lineAxis)[0];
+  }
+
+  private finishWidth(phase: WidthPhase, pointer: ToolPointer | null): void {
+    if (phase.axis === null || phase.width === 0) return;
     const { document, stock } = this.editor.getState();
-    // Its thickness is whichever way it ends up thinnest, which need not be the way it was pulled.
+    const { face, axis, thickness } = this.shape(phase, phase.axis, phase.width, pointer);
+    // Its thickness is whichever way it ends up thinnest, which need not be the way it was made.
     const board: Board = tidyBoard({
       id: createId(),
       name: nextBoardName(document),
-      thicknessAxis: phase.axis,
+      thicknessAxis: axis,
       materialId: stock.materialId,
-      ...this.solid(phase.face, phase.axis, phase.thickness),
+      ...this.solid(face, axis, thickness),
     });
     this.editor.addBoards([board], 'Draw board');
-    this.lastBoard = {
-      board,
-      face: phase.face,
-      axis: phase.axis,
-      direction: sign(phase.thickness),
-      document: this.editor.getState().document,
-    };
+    this.lastBoard = { board, face, axis, direction: sign(thickness), document: this.editor.getState().document };
     this.phase = { kind: 'idle' };
     this.marker = null;
     if (this.lastPointer) this.moveIdle(this.lastPointer);
+  }
+
+  /** The flat face the two parts outline, and how the usual thickness is added to it. */
+  private shape(
+    phase: WidthPhase,
+    widthAxis: Axis,
+    width: Length,
+    pointer: ToolPointer | null,
+  ): { face: Box; axis: Axis; thickness: Length } {
+    const { start, end, planeAxis, outward } = phase;
+    const far = withAxis(end, widthAxis, end[widthAxis] + width);
+    const axis = thirdAxis(phase.lineAxis, widthAxis);
+    // Grow away from the face it was drawn on, up from the floor, or otherwise toward the viewer.
+    let direction: 1 | -1;
+    if (outward !== 0 && axis === planeAxis) direction = outward;
+    else if (axis === 2 && start[2] === 0) direction = 1;
+    else direction = pointer && pointer.cameraDirection.getComponent(axis) > 0 ? -1 : 1;
+    return { face: boxFromCorners(start, far), axis, thickness: direction * this.editor.getState().stock.thickness };
   }
 
   // Helpers
@@ -444,14 +542,13 @@ export class BoardTool implements Tool {
     if (editor.getState().tool !== this.id) return;
     editor.setHint(HINTS[phase.kind]);
 
-    if (phase.kind === 'face') {
-      const axis = phase.lockedAxis ?? phase.autoAxis;
-      const [u, v] = otherAxes(axis);
-      const sizeU = this.format(phase.corner[u] - phase.start[u]);
-      const sizeV = this.format(phase.corner[v] - phase.start[v]);
-      editor.setMeasurement(`Size ${AXIS_NAMES[u]}, ${AXIS_NAMES[v]}`, `${sizeU}, ${sizeV}`);
-    } else if (phase.kind === 'thickness') {
-      editor.setMeasurement('Thickness', this.format(phase.thickness));
+    if (phase.kind === 'line') {
+      const axis = phase.axis ?? phase.lockedAxis;
+      const label = axis === null ? 'Length' : `Length ${AXIS_NAMES[axis]}`;
+      editor.setMeasurement(label, axis === null ? '' : this.format(phase.end[axis] - phase.start[axis]));
+    } else if (phase.kind === 'width') {
+      const axis = phase.lockedAxis ?? (phase.width !== 0 ? phase.axis : null);
+      editor.setMeasurement(axis === null ? 'Width' : `Width ${AXIS_NAMES[axis]}`, this.format(phase.width));
     } else if (this.correctable()) {
       const { board, axis } = this.correctable()!;
       editor.setMeasurement('Thickness', this.format(board.size[axis]));
