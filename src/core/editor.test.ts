@@ -96,6 +96,29 @@ describe('Editor', () => {
   });
 });
 
+describe('parts picked out from the cut list', () => {
+  it('selects their owners, and lets go when the selection changes or a part goes away', () => {
+    const editor = new Editor();
+    editor.addBoards([board('a'), board('b', 'Board 2')], 'Add');
+    editor.highlightParts(['a'], ['a']);
+    expect([...editor.getState().highlighted]).toEqual(['a']);
+    expect([...editor.getState().selection]).toEqual(['a']);
+
+    editor.setSelection(['b']);
+    expect(editor.getState().highlighted.size).toBe(0);
+
+    editor.highlightParts(['a', 'b'], ['a', 'b']);
+    editor.setSelection([]);
+    expect(editor.getState().highlighted.size).toBe(0);
+
+    editor.highlightParts(['a'], ['a']);
+    editor.renameBoards(['b'], 'Shelf');
+    expect([...editor.getState().highlighted]).toEqual(['a']);
+    expect(editor.deleteSelection()).toBe(true);
+    expect(editor.getState().highlighted.size).toBe(0);
+  });
+});
+
 describe('documents', () => {
   it('numbers new boards past the highest number in use', () => {
     const boards = [board('a', 'Board 2'), board('b', 'Left side'), board('c', 'Board 7')];

@@ -20,6 +20,7 @@ import {
   addCabinets,
   cleanProjectName,
   createId,
+  modelBoards,
   parseDocument,
   removeItems,
   replaceBoard,
@@ -78,6 +79,12 @@ export interface EditorState {
   undoLabel: string | null;
   redoLabel: string | null;
   selection: ReadonlySet<string>;
+  /**
+   * Boards picked out from the cut list, by board id. A board in a cabinet can
+   * be shown on its own this way, though selecting it selects its cabinet.
+   * It is only a view, and goes away as soon as the selection changes.
+   */
+  highlighted: ReadonlySet<string>;
   hovered: string | null;
   tool: ToolId;
   units: UnitSettings;
@@ -192,6 +199,7 @@ export class Editor {
     this.state = {
       ...this.historyState(),
       selection: EMPTY_SELECTION,
+      highlighted: EMPTY_SELECTION,
       hovered: null,
       tool: 'select',
       units,
@@ -482,7 +490,13 @@ export class Editor {
   openDocument(document: CabbageDocument, fromFile: boolean): void {
     this.history = createHistory(document);
     this.saved = fromFile ? document : null;
-    this.state = { ...this.state, selection: EMPTY_SELECTION, hovered: null, measurement: NO_MEASUREMENT };
+    this.state = {
+      ...this.state,
+      selection: EMPTY_SELECTION,
+      highlighted: EMPTY_SELECTION,
+      hovered: null,
+      measurement: NO_MEASUREMENT,
+    };
     this.afterDocumentChange();
     this.setStock(this.state.stock);
   }
@@ -510,14 +524,22 @@ export class Editor {
 
   setSelection(ids: Iterable<string>): void {
     const selection = new Set(ids);
-    if (selection.size === 0 && this.state.selection.size === 0) return;
-    this.update({ selection });
+    if (selection.size === 0 && this.state.selection.size === 0 && this.state.highlighted.size === 0) return;
+    this.update({ selection, highlighted: EMPTY_SELECTION });
   }
 
   toggleSelected(id: string): void {
     const selection = new Set(this.state.selection);
     if (!selection.delete(id)) selection.add(id);
-    this.update({ selection });
+    this.update({ selection, highlighted: EMPTY_SELECTION });
+  }
+
+  /**
+   * Picks out boards from the cut list: they are drawn so they stand out, even
+   * inside a cabinet, and what they belong to is selected so it can be edited.
+   */
+  highlightParts(boardIds: Iterable<string>, ownerIds: Iterable<string>): void {
+    this.update({ selection: new Set(ownerIds), highlighted: new Set(boardIds) });
   }
 
   setHovered(id: string | null): void {
@@ -531,7 +553,8 @@ export class Editor {
     // Tools that ignore the selection start with nothing selected, so Delete can never remove something out of mind.
     const clears = tool === 'board' || tool === 'cabinet' || tool === 'pull' || tool === 'tape';
     const selection = clears ? EMPTY_SELECTION : this.state.selection;
-    this.update({ tool, selection, hovered: null, measurement: NO_MEASUREMENT, hint: '' });
+    const highlighted = clears ? EMPTY_SELECTION : this.state.highlighted;
+    this.update({ tool, selection, highlighted, hovered: null, measurement: NO_MEASUREMENT, hint: '' });
   }
 
   setUnits(change: Partial<UnitSettings>): void {
@@ -584,9 +607,16 @@ export class Editor {
     const ids = new Set([...document.boards, ...document.cabinets, ...document.guides].map((item) => item.id));
     const selection = new Set([...this.state.selection].filter((id) => ids.has(id)));
     const hovered = this.state.hovered && ids.has(this.state.hovered) ? this.state.hovered : null;
+    // Picked-out parts stay picked out only while every one of them is still in the model as it was.
+    const highlighted = this.state.highlighted.size === 0 ? EMPTY_SELECTION : this.stillHighlighted(document);
     this.write(DOCUMENT_KEY, JSON.stringify(document));
     this.write(IN_FILE_KEY, document === this.saved ? 'yes' : 'no');
-    this.update({ ...this.historyState(), selection, hovered, unsaved: this.isUnsaved() });
+    this.update({ ...this.historyState(), selection, highlighted, hovered, unsaved: this.isUnsaved() });
+  }
+
+  private stillHighlighted(document: CabbageDocument): ReadonlySet<string> {
+    const ids = new Set(modelBoards(document).map((board) => board.id));
+    return [...this.state.highlighted].every((id) => ids.has(id)) ? this.state.highlighted : EMPTY_SELECTION;
   }
 
   /** An empty model has nothing to lose. Anything else counts until it has been written to a file. */

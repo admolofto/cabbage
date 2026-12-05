@@ -368,6 +368,7 @@ export function App({ editor, tools }: AppProps) {
             editor={editor}
             document={model}
             selection={selection}
+            highlighted={state.highlighted}
             units={units}
             onClose={() => setCutListOpen(false)}
           />

@@ -43,6 +43,9 @@ const COLORS = {
   bandingSelected: '#6f9bd8',
   boardEdge: '#3d3427',
   highlight: '#1c64d1',
+  /** Parts picked out from the cut list: a warm color nothing else in the view uses. */
+  part: '#f2a33a',
+  partEdge: '#d9480f',
   preview: '#1c64d1',
   grid: '#3c4a41',
   axisX: '#c4513a',
@@ -166,7 +169,7 @@ interface BoardView {
 /** The faces of a unit cube in the order its geometry lists them: +X, -X, +Y, -Y, +Z, -Z. */
 const CUBE_FACE_ORDER: readonly FaceIndex[] = [1, 0, 3, 2, 5, 4];
 
-type BoardLook = 'plain' | 'hovered' | 'selected';
+type BoardLook = 'plain' | 'hovered' | 'selected' | 'part';
 
 export class ViewportScene {
   readonly scene = new Scene();
@@ -209,6 +212,8 @@ export class ViewportScene {
       plain: new LineBasicMaterial({ color: COLORS.boardEdge }),
       hovered: new LineBasicMaterial({ color: COLORS.highlight }),
       selected: new LineBasicMaterial({ color: COLORS.highlight }),
+      // Drawn through everything in front, so a part inside a cabinet still shows where it is.
+      part: new LineBasicMaterial({ color: COLORS.partEdge, depthTest: false, transparent: true }),
     };
     scene.add(this.model);
 
@@ -263,6 +268,7 @@ export class ViewportScene {
     selection: ReadonlySet<string>,
     hovered: string | null,
     overrides: ReadonlyMap<string, Box>,
+    highlighted: ReadonlySet<string> = new Set(),
   ): void {
     if (boards !== this.boards) {
       this.boards = boards;
@@ -296,22 +302,35 @@ export class ViewportScene {
       const view = this.views.get(board.id)!;
       // A board in a cabinet is selected and hovered along with its cabinet.
       const id = ownerId(board.id);
-      const look: BoardLook = selection.has(id) ? 'selected' : id === hovered ? 'hovered' : 'plain';
-      const selected = look === 'selected';
-      const color = selected ? COLORS.boardSelected : findMaterial(materials, board.materialId).color;
+      const look: BoardLook = highlighted.has(board.id)
+        ? 'part'
+        : selection.has(id)
+          ? 'selected'
+          : id === hovered
+            ? 'hovered'
+            : 'plain';
+      const selected = look === 'selected' || look === 'part';
+      const color =
+        look === 'part'
+          ? COLORS.part
+          : selected
+            ? COLORS.boardSelected
+            : findMaterial(materials, board.materialId).color;
       const banding = board.banding ?? [];
       const painted = `${color}|${selected}|${banding.join('')}`;
       if (painted !== view.painted) {
         view.painted = painted;
         const face = this.faceMaterial(color);
         // Banded edges are painted darker, so it shows at a glance which ones they are.
-        const band = this.faceMaterial(selected ? COLORS.bandingSelected : COLORS.banding);
+        const band = this.faceMaterial(
+          look === 'part' ? COLORS.partEdge : selected ? COLORS.bandingSelected : COLORS.banding,
+        );
         view.mesh.material =
           banding.length === 0 ? face : CUBE_FACE_ORDER.map((index) => (banding.includes(index) ? band : face));
       }
       view.outline.material = this.edgeMaterials[look];
       // Highlighted outlines draw last so a neighbor's plain edge never covers them.
-      view.outline.renderOrder = look === 'plain' ? 0 : 3;
+      view.outline.renderOrder = look === 'plain' ? 0 : look === 'part' ? 5 : 3;
     }
   }
 

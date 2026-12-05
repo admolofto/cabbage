@@ -8,12 +8,14 @@ import {
   formatRun,
   partName,
   type CutGroup,
+  type CutPart,
 } from '../core/cut-list';
 import type { CabbageDocument } from '../core/document';
 import type { Editor } from '../core/editor';
 import { formatLength, type UnitSettings } from '../core/units';
 import { CloseIcon } from './icons';
 import { CommitField } from './Inspector';
+import { PartDrawing, drawingScale } from './PartDrawing';
 import { downloadText } from './project-file';
 
 function plural(count: number, one: string): string {
@@ -34,6 +36,7 @@ interface CutListPanelProps {
   editor: Editor;
   document: CabbageDocument;
   selection: ReadonlySet<string>;
+  highlighted: ReadonlySet<string>;
   units: UnitSettings;
   onClose: () => void;
 }
@@ -41,17 +44,23 @@ interface CutListPanelProps {
 /**
  * The cut list, docked under the 3D view. It is worked out from the boards as
  * they stand, so it is always current. Clicking a line selects its boards in
- * the view, or the cabinets they belong to, and typing in the Part column
- * renames boards that stand alone, all at once.
+ * the view, or the cabinets they belong to, and picks out exactly those boards
+ * in the view, even inside a cabinet. Clicking it again lets go. Typing in the
+ * Part column renames boards that stand alone, all at once.
  */
-export function CutListPanel({ editor, document, selection, units, onClose }: CutListPanelProps) {
+export function CutListPanel({ editor, document, selection, highlighted, units, onClose }: CutListPanelProps) {
   const groups = useMemo(() => buildCutList(document), [document]);
+  const scale = useMemo(() => drawingScale(groups), [groups]);
   const pieces = groups.reduce((total, group) => total + group.pieces, 0);
   const today = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
 
-  const selectParts = (ids: readonly string[]) => {
+  const isHighlighted = (part: CutPart) =>
+    part.boardIds.length === highlighted.size && part.boardIds.every((id) => highlighted.has(id));
+
+  const pickPart = (part: CutPart) => {
     editor.setTool('select');
-    editor.setSelection(ids);
+    if (isHighlighted(part)) editor.setSelection([]);
+    else editor.highlightParts(part.boardIds, part.ownerIds);
   };
 
   return (
@@ -98,6 +107,7 @@ export function CutListPanel({ editor, document, selection, units, onClose }: Cu
               <col className="col-part" />
               <col className="col-size" />
               <col className="col-size" />
+              <col className="col-drawing" />
               <col className="col-grain" />
               <col className="col-banding" />
             </colgroup>
@@ -107,6 +117,7 @@ export function CutListPanel({ editor, document, selection, units, onClose }: Cu
                 <th>Part</th>
                 <th className="number">Length</th>
                 <th className="number">Width</th>
+                <th>Drawing</th>
                 <th>Grain</th>
                 <th>Edge banding</th>
               </tr>
@@ -116,7 +127,9 @@ export function CutListPanel({ editor, document, selection, units, onClose }: Cu
                 <tr
                   key={part.key}
                   data-selected={part.ownerIds.every((id) => selection.has(id)) || undefined}
-                  onClick={() => selectParts(part.ownerIds)}
+                  data-highlighted={isHighlighted(part) || undefined}
+                  title={isHighlighted(part) ? 'Click again to let go' : 'Click to show in the model'}
+                  onClick={() => pickPart(part)}
                 >
                   <td className="number">{part.quantity}</td>
                   <td className="part-name">
@@ -139,6 +152,9 @@ export function CutListPanel({ editor, document, selection, units, onClose }: Cu
                   </td>
                   <td className="number">{formatLength(part.length, units)}</td>
                   <td className="number">{formatLength(part.width, units)}</td>
+                  <td className="drawing-cell">
+                    <PartDrawing part={part} grain={group.material.grain} scale={scale} units={units} />
+                  </td>
                   <td>{group.material.grain ? 'Along length' : 'None'}</td>
                   <td>{describeBanding(part)}</td>
                 </tr>

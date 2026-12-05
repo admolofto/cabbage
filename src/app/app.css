@@ -1216,23 +1216,27 @@ kbd {
 }
 
 .col-quantity {
-  width: 6%;
+  width: 5%;
 }
 
 .col-part {
-  width: 32%;
+  width: 26%;
 }
 
 .col-size {
-  width: 12%;
+  width: 10%;
+}
+
+.col-drawing {
+  width: 21%;
 }
 
 .col-grain {
-  width: 14%;
+  width: 11%;
 }
 
 .col-banding {
-  width: 24%;
+  width: 17%;
 }
 
 .cutlist-table caption {
@@ -1279,6 +1283,53 @@ kbd {
 
 .cutlist-table tbody tr[data-selected] {
   background: #e3edf9;
+}
+
+/* The same warm color the part is drawn in, in the view. */
+.cutlist-table tbody tr[data-highlighted] {
+  background: #fdebd3;
+  box-shadow: inset 3px 0 0 #d9480f;
+}
+
+.cutlist-table td.drawing-cell {
+  padding-top: 2px;
+  padding-bottom: 2px;
+  line-height: 0;
+}
+
+.part-drawing {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.part-drawing-board {
+  fill: #f3e6cf;
+  stroke: #6b5a43;
+  stroke-width: 1;
+}
+
+.part-drawing-grain {
+  stroke: #b59a73;
+  stroke-width: 0.6;
+}
+
+.part-drawing-band {
+  stroke: #3a2f22;
+  stroke-width: 2.5;
+  stroke-linecap: square;
+}
+
+.part-drawing-label {
+  fill: var(--ink-soft);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cutlist-table tbody tr[data-highlighted] .part-drawing-board {
+  fill: #f2a33a;
+  stroke: #d9480f;
 }
 
 .part-cell {
@@ -1527,8 +1578,32 @@ kbd {
     break-inside: avoid;
   }
 
-  .cutlist-table tbody tr[data-selected] {
+  .cutlist-table tbody tr[data-selected],
+  .cutlist-table tbody tr[data-highlighted] {
     background: none;
+    box-shadow: none;
+  }
+
+  .cutlist-table tbody tr[data-highlighted] .part-drawing-board {
+    fill: #fff;
+    stroke: #000;
+  }
+
+  .part-drawing-board {
+    fill: #fff;
+    stroke: #000;
+  }
+
+  .part-drawing-grain {
+    stroke: #888;
+  }
+
+  .part-drawing-band {
+    stroke: #000;
+  }
+
+  .part-drawing-label {
+    fill: #000;
   }
 
   .warning-chip {
