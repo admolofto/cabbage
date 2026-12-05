@@ -1215,12 +1215,16 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
+.col-letter {
+  width: 6%;
+}
+
 .col-quantity {
   width: 6%;
 }
 
 .col-part {
-  width: 32%;
+  width: 26%;
 }
 
 .col-size {
@@ -1361,8 +1365,115 @@ kbd {
 
 .sheet-list {
   display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.sheet-page {
+  display: flex;
   flex-wrap: wrap;
-  gap: 18px 24px;
+  align-items: flex-start;
+  gap: 16px 24px;
+}
+
+.cutlist-table td.part-letter {
+  font-weight: 700;
+}
+
+.cut-steps {
+  flex: 1 1 520px;
+  max-width: 720px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cut-col-number {
+  width: 52px;
+}
+
+.cut-col-length {
+  width: 120px;
+}
+
+.cut-col-reading {
+  width: 210px;
+}
+
+.cut-steps th,
+.cut-steps td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+}
+
+.cut-steps thead th {
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 600;
+  border-bottom-color: var(--ink-soft);
+}
+
+.cut-steps .number {
+  text-align: right;
+}
+
+.cut-steps tr.cut-group th {
+  padding-top: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.cut-number {
+  display: block;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.cut-of {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 11px;
+}
+
+.cut-reading {
+  font-size: 16px;
+}
+
+.cut-steps tr[data-direction='rip'] .cut-reading {
+  color: #1c64d1;
+}
+
+.cut-steps tr[data-direction='cross'] .cut-reading {
+  color: #c2570c;
+}
+
+.cut-steps tr[data-trim] .cut-reading {
+  color: #666;
+}
+
+.cut-note,
+.cut-detail {
+  color: var(--ink-soft);
+}
+
+.cut-same {
+  color: #2b7a3d;
+  font-weight: 600;
+}
+
+.cut-warning {
+  color: #c92a2a;
+  font-weight: 600;
+}
+
+.cut-part {
+  font-weight: 600;
 }
 
 .sheet {
@@ -1446,6 +1557,18 @@ kbd {
   stroke: #c92a2a;
   stroke-width: 1;
   stroke-dasharray: 4 3;
+}
+
+.sheet-cut[data-direction='rip'] line {
+  stroke: #1c64d1;
+}
+
+.sheet-cut[data-direction='cross'] line {
+  stroke: #c2570c;
+}
+
+.sheet-cut[data-trim] line {
+  stroke: #888;
 }
 
 .sheet-cut circle {
@@ -1718,7 +1841,8 @@ kbd {
     display: none;
   }
 
-  .sheet {
+  .sheet,
+  .sheet-page {
     break-inside: avoid;
   }
 

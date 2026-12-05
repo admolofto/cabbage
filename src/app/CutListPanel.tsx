@@ -9,6 +9,7 @@ import {
   type CutGroup,
   type CutPart,
 } from '../core/cut-list';
+import { partLetter } from '../core/cut-instructions';
 import { resolveCutting, type CuttingSettings } from '../core/cutting';
 import type { CabbageDocument } from '../core/document';
 import type { Editor } from '../core/editor';
@@ -55,6 +56,11 @@ interface CutListPanelProps {
 export function CutListPanel({ editor, document, selection, highlighted, units, onClose }: CutListPanelProps) {
   const groups = useMemo(() => buildCutList(document), [document]);
   const [view, setView] = useState<'parts' | 'sheets'>('parts');
+  // One letter per cut list line, across the whole project, so a part is called the same thing everywhere.
+  const letters = useMemo(
+    () => new Map(groups.flatMap((group) => group.parts).map((part, index) => [part.key, partLetter(index)])),
+    [groups],
+  );
   const pieces = groups.reduce((total, group) => total + group.pieces, 0);
   const today = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
 
@@ -106,7 +112,14 @@ export function CutListPanel({ editor, document, selection, highlighted, units, 
       <div className="cutlist-body">
         {pieces === 0 && <p className="cutlist-empty">Draw a board and it shows up here.</p>}
         {pieces > 0 && view === 'sheets' && (
-          <SheetLayouts editor={editor} document={document} groups={groups} highlighted={highlighted} units={units} />
+          <SheetLayouts
+            editor={editor}
+            document={document}
+            groups={groups}
+            highlighted={highlighted}
+            letters={letters}
+            units={units}
+          />
         )}
         {view === 'parts' &&
           groups.map((group) => (
@@ -119,6 +132,7 @@ export function CutListPanel({ editor, document, selection, highlighted, units, 
               </caption>
               {/* Fixed column widths, so the columns line up from one group to the next. */}
               <colgroup>
+                <col className="col-letter" />
                 <col className="col-quantity" />
                 <col className="col-part" />
                 <col className="col-size" />
@@ -128,6 +142,7 @@ export function CutListPanel({ editor, document, selection, highlighted, units, 
               </colgroup>
               <thead>
                 <tr>
+                  <th>Label</th>
                   <th className="number">Qty</th>
                   <th>Part</th>
                   <th className="number">Length</th>
@@ -145,6 +160,7 @@ export function CutListPanel({ editor, document, selection, highlighted, units, 
                     title={isHighlighted(part) ? 'Click again to let go' : 'Click to show in the model'}
                     onClick={() => pickPart(part)}
                   >
+                    <td className="part-letter">{letters.get(part.key)}</td>
                     <td className="number">{part.quantity}</td>
                     <td className="part-name">
                       <div className="part-cell">

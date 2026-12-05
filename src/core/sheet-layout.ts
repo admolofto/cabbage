@@ -61,6 +61,8 @@ interface Piece {
   boardId: string;
   name: string;
   partKey: string;
+  /** Where the part's line comes in the cut list, so parts on a strip are cut in letter order. */
+  rank: number;
   length: Length;
   width: Length;
   grain: boolean;
@@ -71,6 +73,9 @@ interface FreeRect {
   y: Length;
   w: Length;
   h: Length;
+  /** True when the right or top side is not a saw cut yet, so a part that reaches it still needs one. */
+  openRight: boolean;
+  openTop: boolean;
 }
 
 interface WorkingSheet {
@@ -130,43 +135,48 @@ function place(
   else if (rule === 'longer-axis') crossFirst = rect.w - w >= rect.h - h;
   else crossFirst = Math.max(rightW, 0) * rect.h >= Math.max(topH, 0) * rect.w;
 
+  // Every part edge is a saw cut: a part that reaches an edge not cut yet still gets its cut, closing the run.
   const crossCut = (y1: Length, y2: Length) => {
-    if (rect.w - w > 0)
-      sheet.cuts.push({
-        direction: 'cross',
-        x1: rect.x + w,
-        y1,
-        x2: rect.x + w,
-        y2,
-      });
+    if (rect.w - w > 0 || rect.openRight)
+      sheet.cuts.push({ direction: 'cross', x1: rect.x + w, y1, x2: rect.x + w, y2 });
   };
   const ripCut = (x1: Length, x2: Length) => {
-    if (rect.h - h > 0)
-      sheet.cuts.push({
-        direction: 'rip',
-        x1,
-        y1: rect.y + h,
-        x2,
-        y2: rect.y + h,
-      });
+    if (rect.h - h > 0 || rect.openTop) sheet.cuts.push({ direction: 'rip', x1, y1: rect.y + h, x2, y2: rect.y + h });
   };
 
+  // A cut that reaches an edge not cut yet runs on through the kerf room to the edge of the sheet.
+  const reachTop = rect.openTop ? kerf : 0;
+  const reachRight = rect.openRight ? kerf : 0;
   if (crossFirst) {
-    crossCut(rect.y, rect.y + rect.h);
+    crossCut(rect.y, rect.y + rect.h + reachTop);
     ripCut(rect.x, rect.x + w);
-    if (rightW > 0)
+    if (rightW > 0) {
       sheet.free.push({
         x: rect.x + w + kerf,
         y: rect.y,
         w: rightW,
         h: rect.h,
+        openRight: rect.openRight,
+        openTop: rect.openTop,
       });
-    if (topH > 0) sheet.free.push({ x: rect.x, y: rect.y + h + kerf, w, h: topH });
+    }
+    if (topH > 0)
+      sheet.free.push({ x: rect.x, y: rect.y + h + kerf, w, h: topH, openRight: false, openTop: rect.openTop });
   } else {
-    ripCut(rect.x, rect.x + rect.w);
+    ripCut(rect.x, rect.x + rect.w + reachRight);
     crossCut(rect.y, rect.y + h);
-    if (topH > 0) sheet.free.push({ x: rect.x, y: rect.y + h + kerf, w: rect.w, h: topH });
-    if (rightW > 0) sheet.free.push({ x: rect.x + w + kerf, y: rect.y, w: rightW, h });
+    if (topH > 0) {
+      sheet.free.push({
+        x: rect.x,
+        y: rect.y + h + kerf,
+        w: rect.w,
+        h: topH,
+        openRight: rect.openRight,
+        openTop: rect.openTop,
+      });
+    }
+    if (rightW > 0)
+      sheet.free.push({ x: rect.x + w + kerf, y: rect.y, w: rightW, h, openRight: rect.openRight, openTop: false });
   }
 }
 
@@ -176,6 +186,7 @@ interface Usable {
   w: Length;
   h: Length;
   kerf: Length;
+  narrow: Length;
 }
 
 function pack(pieces: readonly Piece[], usable: Usable, split: SplitRule, fit: FitRule): WorkingSheet[] {
@@ -202,7 +213,7 @@ function pack(pieces: readonly Piece[], usable: Usable, split: SplitRule, fit: F
     }
     if (!best) {
       const sheet: WorkingSheet = {
-        free: [{ x: usable.x, y: usable.y, w: usable.w, h: usable.h }],
+        free: [{ x: usable.x, y: usable.y, w: usable.w, h: usable.h, openRight: true, openTop: true }],
         parts: [],
         cuts: [],
       };
@@ -281,6 +292,29 @@ function packStrips(pieces: readonly Piece[], usable: Usable, mode: 'rip' | 'cro
     best.used = at + item.along;
   }
 
+  // Narrow strips come off first, while there is still a big piece for the track to sit on. Then each strip's
+  // parts are cut narrow ones first, then in letter order.
+  for (const sheet of sheets) {
+    const narrowFirst = (width: Length) => (width < usable.narrow ? 0 : 1);
+    sheet.strips.sort((a, b) => narrowFirst(a.width) - narrowFirst(b.width));
+    let at = 0;
+    for (const strip of sheet.strips) {
+      strip.at = at;
+      at += strip.width + kerf;
+      strip.items.sort(
+        (a, b) =>
+          narrowFirst(a.item.along) - narrowFirst(b.item.along) ||
+          a.item.piece.rank - b.item.piece.rank ||
+          a.item.piece.boardId.localeCompare(b.item.piece.boardId),
+      );
+      let along = 0;
+      for (const entry of strip.items) {
+        entry.at = along;
+        along += entry.item.along + kerf;
+      }
+    }
+  }
+
   // Back to sheet coordinates: x along the sheet, y across it.
   const toSheet = (along: Length, across: Length, alongSize: Length, acrossSize: Length) =>
     rip
@@ -301,14 +335,14 @@ function packStrips(pieces: readonly Piece[], usable: Usable, mode: 'rip' | 'cro
     const parts: PlacedPart[] = [];
     // First the long cuts that free each strip, then each strip into its parts.
     for (const strip of sheet.strips) {
-      if (strip.at + strip.width < acrossRoom) cuts.push(downCut(strip.at + strip.width, 0, alongRoom));
+      cuts.push(downCut(strip.at + strip.width, 0, alongRoom + kerf));
     }
     for (const strip of sheet.strips) {
       for (const { item, at } of strip.items) {
         const box = toSheet(at, strip.at, item.along, item.across);
         const { piece } = item;
         parts.push({ boardId: piece.boardId, name: piece.name, partKey: piece.partKey, ...box, turned: item.turned });
-        if (at + item.along < alongRoom) cuts.push(acrossCut(at + item.along, strip.at, strip.at + strip.width));
+        cuts.push(acrossCut(at + item.along, strip.at, strip.at + strip.width));
         if (item.across < strip.width) cuts.push(downCut(strip.at + item.across, at, at + item.along));
       }
     }
@@ -339,16 +373,18 @@ function candidates(pieces: readonly Piece[], usable: Usable, mode: LayoutMode):
   return results;
 }
 
-/** The cuts that take the factory edges off, made before anything else. */
+/**
+ * The cuts that square the sheet up, made before anything else: one long
+ * factory edge (making edge A) and one factory end (making end B). Everything
+ * after is measured from those two. Their kerf falls in the waste.
+ */
 function trimCuts(cutting: ResolvedCutting): Omit<SheetCut, 'order'>[] {
   const { trim, sheet } = cutting;
   if (trim <= 0) return [];
   const { length, width } = sheet;
   return [
     { direction: 'rip', x1: 0, y1: trim, x2: length, y2: trim, trim: true },
-    { direction: 'rip', x1: 0, y1: width - trim, x2: length, y2: width - trim, trim: true },
-    { direction: 'cross', x1: trim, y1: trim, x2: trim, y2: width - trim, trim: true },
-    { direction: 'cross', x1: length - trim, y1: trim, x2: length - trim, y2: width - trim, trim: true },
+    { direction: 'cross', x1: trim, y1: trim, x2: trim, y2: width, trim: true },
   ];
 }
 
@@ -360,16 +396,25 @@ function trimCuts(cutting: ResolvedCutting): Omit<SheetCut, 'order'>[] {
  */
 export function layOutGroup(group: CutGroup, cutting: ResolvedCutting): GroupLayout {
   const { sheet, trim, kerf } = cutting;
-  const usable: Usable = { x: trim, y: trim, w: sheet.length - 2 * trim, h: sheet.width - 2 * trim, kerf };
+  // The far edges keep one kerf of room, so the last strip and the last part on it still get a saw cut.
+  const usable: Usable = {
+    x: trim,
+    y: trim,
+    w: sheet.length - trim - kerf,
+    h: sheet.width - trim - kerf,
+    kerf,
+    narrow: cutting.narrow,
+  };
   const pieces: Piece[] = [];
   const tooBig: GroupLayout['tooBig'][number][] = [];
-  for (const part of group.parts) {
+  group.parts.forEach((part, rank) => {
     part.boardIds.forEach((boardId, index) => {
       const name = part.boardNames[index]!;
       const piece = {
         boardId,
         name,
         partKey: part.key,
+        rank,
         length: part.length,
         width: part.width,
         grain: group.material.grain,
@@ -377,19 +422,27 @@ export function layOutGroup(group: CutGroup, cutting: ResolvedCutting): GroupLay
       if (usable.w > 0 && usable.h > 0 && fitsAtAll(piece, usable)) pieces.push(piece);
       else tooBig.push({ boardId, name, partKey: part.key });
     });
-  }
+  });
 
   let best: WorkingSheet[] = [];
   let bestLeft = -1;
+  let bestFree = false;
   if (pieces.length > 0) {
-    for (const sheets of candidates(pieces, usable, cutting.layout)) {
+    // The strip layouts come first, and only lose to a free layout that needs fewer sheets: they are simpler to cut.
+    candidates(pieces, usable, cutting.layout).forEach((sheets, index) => {
       const last = sheets[sheets.length - 1]!;
       const left = usable.w * usable.h - last.parts.reduce((sum, p) => sum + p.w * p.h, 0);
-      if (bestLeft < 0 || sheets.length < best.length || (sheets.length === best.length && left > bestLeft)) {
+      const free = cutting.layout === 'fewest' && index >= 2;
+      const better =
+        bestLeft < 0 ||
+        sheets.length < best.length ||
+        (free && sheets.length === best.length && left > bestLeft && bestFree);
+      if (better) {
+        bestFree = free;
         best = sheets;
         bestLeft = left;
       }
-    }
+    });
   }
 
   const area = sheet.length * sheet.width;

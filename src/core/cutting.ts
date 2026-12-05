@@ -8,8 +8,14 @@ import { inchFraction, mm, type Length, type UnitSystem } from './units';
  */
 export interface CuttingSettings {
   kerf?: Length;
-  /** Taken off each of the four factory edges before any part is cut. */
+  /** Taken off the two factory edges everything is measured from (edge A and end B) before any part is cut. */
   trim?: Length;
+  /** A piece narrower than this cannot carry the track, so the track goes on the other piece. */
+  narrow?: Length;
+  /** The longest cut the short track makes. */
+  shortTrack?: Length;
+  /** The longest cut that can be made at all. */
+  longTrack?: Length;
   layout?: LayoutMode;
   /** Sheet size by material id. */
   sheetSizes?: Readonly<Record<string, SheetSize>>;
@@ -38,6 +44,9 @@ export interface SheetSize {
 export interface ResolvedCutting {
   kerf: Length;
   trim: Length;
+  narrow: Length;
+  shortTrack: Length;
+  longTrack: Length;
   layout: LayoutMode;
   sheet: SheetSize;
 }
@@ -63,8 +72,22 @@ export const SHEET_PRESETS: Record<UnitSystem, readonly SheetSize[]> = {
 };
 
 export const CUTTING_DEFAULTS: Record<UnitSystem, Omit<ResolvedCutting, 'layout'>> = {
-  imperial: { kerf: inchFraction(0, 1, 8), trim: inchFraction(0, 1, 4), sheet: SHEET_PRESETS.imperial[0]! },
-  metric: { kerf: mm(3), trim: mm(6), sheet: SHEET_PRESETS.metric[0]! },
+  imperial: {
+    kerf: inchFraction(0, 1, 8),
+    trim: inchFraction(0, 1, 4),
+    narrow: inchFraction(8),
+    shortTrack: inchFraction(50),
+    longTrack: inchFraction(100),
+    sheet: SHEET_PRESETS.imperial[0]!,
+  },
+  metric: {
+    kerf: mm(3),
+    trim: mm(6),
+    narrow: mm(200),
+    shortTrack: mm(1300),
+    longTrack: mm(2600),
+    sheet: SHEET_PRESETS.metric[0]!,
+  },
 };
 
 export function resolveCutting(
@@ -76,6 +99,9 @@ export function resolveCutting(
   return {
     kerf: settings?.kerf ?? defaults.kerf,
     trim: settings?.trim ?? defaults.trim,
+    narrow: settings?.narrow ?? defaults.narrow,
+    shortTrack: settings?.shortTrack ?? defaults.shortTrack,
+    longTrack: settings?.longTrack ?? defaults.longTrack,
     layout: settings?.layout ?? 'fewest',
     sheet: settings?.sheetSizes?.[materialId] ?? defaults.sheet,
   };
@@ -96,6 +122,9 @@ export function parseCutting(value: unknown): CuttingSettings | undefined {
   const settings: { -readonly [K in keyof CuttingSettings]: CuttingSettings[K] } = {};
   if (isLength(raw.kerf, true)) settings.kerf = raw.kerf;
   if (isLength(raw.trim, true)) settings.trim = raw.trim;
+  if (isLength(raw.narrow, true)) settings.narrow = raw.narrow;
+  if (isLength(raw.shortTrack, false)) settings.shortTrack = raw.shortTrack;
+  if (isLength(raw.longTrack, false)) settings.longTrack = raw.longTrack;
   if (LAYOUT_MODES.some((mode) => mode.id === raw.layout)) settings.layout = raw.layout as LayoutMode;
   if (raw.sheetSizes && typeof raw.sheetSizes === 'object') {
     const sizes: Record<string, SheetSize> = {};

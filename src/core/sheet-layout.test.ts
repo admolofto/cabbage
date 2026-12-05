@@ -56,8 +56,8 @@ function expectSound(sheet: LaidOutSheet, cutting: ResolvedCutting = NO_TRIM) {
   for (const p of sheet.parts) {
     expect(p.x).toBeGreaterThanOrEqual(trim);
     expect(p.y).toBeGreaterThanOrEqual(trim);
-    expect(p.x + p.w).toBeLessThanOrEqual(length - trim);
-    expect(p.y + p.h).toBeLessThanOrEqual(width - trim);
+    expect(p.x + p.w).toBeLessThanOrEqual(length - kerf);
+    expect(p.y + p.h).toBeLessThanOrEqual(width - kerf);
   }
   sheet.parts.forEach((a, i) =>
     sheet.parts.slice(i + 1).forEach((b) => {
@@ -144,7 +144,8 @@ describe('sheet layout', () => {
         cutting,
       );
       for (const sheet of result.sheets) {
-        expect(sheet.cuts.slice(0, 4).every((cut) => cut.trim)).toBe(true);
+        expect(sheet.cuts.slice(0, 2).every((cut) => cut.trim)).toBe(true);
+        expect(sheet.cuts.filter((cut) => cut.trim)).toHaveLength(2);
         expectSound(sheet, cutting);
       }
     }

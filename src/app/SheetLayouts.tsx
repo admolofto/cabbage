@@ -13,6 +13,7 @@ import {
 import type { CabbageDocument } from '../core/document';
 import type { Editor } from '../core/editor';
 import { parseLength, parseLengthList } from '../core/parse-length';
+import { cutInstructions, type CutInstruction } from '../core/cut-instructions';
 import { layOutGroup, type LaidOutSheet } from '../core/sheet-layout';
 import { formatLength, toMm, type UnitSettings } from '../core/units';
 import { CommitField } from './Inspector';
@@ -25,6 +26,8 @@ interface SheetLayoutsProps {
   document: CabbageDocument;
   groups: readonly CutGroup[];
   highlighted: ReadonlySet<string>;
+  /** Part letters by cut list line key, shared with the Parts view. */
+  letters: ReadonlyMap<string, string>;
   units: UnitSettings;
 }
 
@@ -42,7 +45,7 @@ function describeSize(size: SheetSize, units: UnitSettings): string {
  * material's sheet size are set here and saved with the project. Clicking a
  * part picks it out in the 3D view.
  */
-export function SheetLayouts({ editor, document, groups, highlighted, units }: SheetLayoutsProps) {
+export function SheetLayouts({ editor, document, groups, highlighted, letters, units }: SheetLayoutsProps) {
   const { cutting } = document;
   const sheetGroups = useMemo(() => groups.filter((group) => group.material.kind === 'sheet'), [groups]);
   const layouts = useMemo(
@@ -64,7 +67,8 @@ export function SheetLayouts({ editor, document, groups, highlighted, units }: S
     else editor.highlightParts([boardId], [ownerId(boardId)]);
   };
 
-  const setLength = (key: 'kerf' | 'trim') => (text: string) => {
+  const format = (length: number) => formatLength(length, units);
+  const setLength = (key: 'kerf' | 'trim' | 'narrow' | 'shortTrack' | 'longTrack') => (text: string) => {
     const value = parseLength(text, units.system);
     if (value !== null && value >= 0) editor.setCutting({ [key]: value });
   };
@@ -79,6 +83,33 @@ export function SheetLayouts({ editor, document, groups, highlighted, units }: S
         <label className="field">
           <span>Trim each factory edge</span>
           <CommitField label="Edge trim" value={formatLength(shared.trim, units)} onCommit={setLength('trim')} />
+        </label>
+        <label
+          className="field"
+          title="A piece narrower than this cannot carry the track, so the track goes on the other piece"
+        >
+          <span>Narrow piece under</span>
+          <CommitField
+            label="Narrow piece limit"
+            value={formatLength(shared.narrow, units)}
+            onCommit={setLength('narrow')}
+          />
+        </label>
+        <label className="field" title="The longest cut your short track makes">
+          <span>Short track</span>
+          <CommitField
+            label="Short track reach"
+            value={formatLength(shared.shortTrack, units)}
+            onCommit={setLength('shortTrack')}
+          />
+        </label>
+        <label className="field" title="The longest cut your long track makes">
+          <span>Long track</span>
+          <CommitField
+            label="Long track reach"
+            value={formatLength(shared.longTrack, units)}
+            onCommit={setLength('longTrack')}
+          />
         </label>
         <label className="field">
           <span>Layout</span>
@@ -95,8 +126,9 @@ export function SheetLayouts({ editor, document, groups, highlighted, units }: S
         </label>
       </div>
       <p className="sheet-note">
-        {LAYOUT_HELP[shared.layout]} Every cut runs straight through the piece it is made in, so make them in the
-        numbered order. Grain runs the long way of each sheet.
+        {LAYOUT_HELP[shared.layout]} Make the cuts in order. Every reading is a tape measurement from an edge you have
+        already cut, and the track goes on the side you measured unless it says otherwise. Edge A runs along the bottom
+        of each sheet and end B up its left side. Grain runs the long way.
       </p>
       {sheetGroups.map((group, index) => {
         const { settings, layout } = layouts[index]!;
@@ -126,22 +158,29 @@ export function SheetLayouts({ editor, document, groups, highlighted, units }: S
             )}
             <div className="sheet-list">
               {layout.sheets.map((sheet, sheetIndex) => (
-                <figure key={sheetIndex} className="sheet">
-                  <figcaption>
-                    Sheet {sheetIndex + 1} of {layout.sheets.length}
-                    <span>{Math.round(sheet.used * 100)}% used</span>
-                  </figcaption>
-                  <SheetDrawing
-                    sheet={sheet}
-                    settings={settings}
-                    scale={scale}
-                    color={group.material.color}
-                    grain={group.material.grain}
-                    highlighted={highlighted}
-                    units={units}
-                    onPick={pick}
+                <div key={sheetIndex} className="sheet-page">
+                  <figure className="sheet">
+                    <figcaption>
+                      Sheet {sheetIndex + 1} of {layout.sheets.length}
+                      <span>{Math.round(sheet.used * 100)}% used</span>
+                    </figcaption>
+                    <SheetDrawing
+                      sheet={sheet}
+                      settings={settings}
+                      scale={scale}
+                      color={group.material.color}
+                      grain={group.material.grain}
+                      highlighted={highlighted}
+                      letters={letters}
+                      units={units}
+                      onPick={pick}
+                    />
+                  </figure>
+                  <CutSteps
+                    steps={cutInstructions(sheet, { cutting: settings, system: units.system, letters, format })}
+                    format={format}
                   />
-                </figure>
+                </div>
               ))}
             </div>
           </section>
@@ -223,11 +262,22 @@ interface SheetDrawingProps {
   color: string;
   grain: boolean;
   highlighted: ReadonlySet<string>;
+  letters: ReadonlyMap<string, string>;
   units: UnitSettings;
   onPick: (boardId: string) => void;
 }
 
-function SheetDrawing({ sheet, settings, scale, color, grain, highlighted, units, onPick }: SheetDrawingProps) {
+function SheetDrawing({
+  sheet,
+  settings,
+  scale,
+  color,
+  grain,
+  highlighted,
+  letters,
+  units,
+  onPick,
+}: SheetDrawingProps) {
   const px = (length: number) => toMm(length) * scale;
   const width = px(settings.sheet.length);
   const height = px(settings.sheet.width);
@@ -264,12 +314,12 @@ function SheetDrawing({ sheet, settings, scale, color, grain, highlighted, units
             data-highlighted={on || undefined}
             onClick={() => onPick(part.boardId)}
           >
-            <title>{`${part.name}, ${size}`}</title>
+            <title>{`${letters.get(part.partKey) ?? ''} ${part.name}, ${size}`}</title>
             <rect x={x} y={y} width={w} height={h} style={on ? undefined : { fill: color }} />
             {grain && <rect x={x} y={y} width={w} height={h} fill="url(#sheet-grain)" className="sheet-grain" />}
             {roomy && (
               <text x={x + w / 2} y={y + h / 2 - 2} textAnchor="middle" className="sheet-part-name">
-                {part.name}
+                {letters.get(part.partKey)} {part.name}
               </text>
             )}
             {roomy && (
@@ -287,7 +337,7 @@ function SheetDrawing({ sheet, settings, scale, color, grain, highlighted, units
         const y2 = height - px(cut.y2);
         const long = Math.hypot(x2 - x1, y2 - y1);
         return (
-          <g key={cut.order} className="sheet-cut">
+          <g key={cut.order} className="sheet-cut" data-direction={cut.direction} data-trim={cut.trim || undefined}>
             <line x1={x1} y1={y1} x2={x2} y2={y2} />
             {long > 18 && (
               <g transform={`translate(${(x1 + x2) / 2} ${(y1 + y2) / 2})`}>
@@ -301,5 +351,82 @@ function SheetDrawing({ sheet, settings, scale, color, grain, highlighted, units
         );
       })}
     </svg>
+  );
+}
+
+interface CutStepsProps {
+  steps: readonly CutInstruction[];
+  format: (length: number) => string;
+}
+
+/** The cuts for one sheet, in the order to make them, grouped by the piece being cut. */
+function CutSteps({ steps, format }: CutStepsProps) {
+  const total = steps.length;
+  const groups: { heading: string; steps: CutInstruction[] }[] = [];
+  for (const step of steps) {
+    const last = groups[groups.length - 1];
+    if (last && last.heading === step.group) last.steps.push(step);
+    else groups.push({ heading: step.group, steps: [step] });
+  }
+  return (
+    <table className="cut-steps" aria-label="Cuts in order">
+      <colgroup>
+        <col className="cut-col-number" />
+        <col className="cut-col-reading" />
+        <col className="cut-col-length" />
+        <col className="cut-col-result" />
+      </colgroup>
+      <thead>
+        <tr>
+          <th className="number">Cut</th>
+          <th>Tape reading</th>
+          <th>Cut length</th>
+          <th>Comes off / left over</th>
+        </tr>
+      </thead>
+      {groups.map((group, index) => (
+        <tbody key={index}>
+          <tr className="cut-group">
+            <th colSpan={4}>{group.heading}</th>
+          </tr>
+          {group.steps.map((step) => (
+            <tr key={step.order} data-direction={step.direction} data-trim={step.group === 'Square up' || undefined}>
+              <td className="number">
+                <span className="cut-number">{step.order}</span>
+                <span className="cut-of">of {total}</span>
+              </td>
+              <td>
+                <strong className="cut-reading">{format(step.reading)}</strong>
+                {step.plusKerf && <span className="cut-note"> ({format(step.size)} + kerf)</span>}
+                <div className="cut-detail">
+                  from{' '}
+                  {step.from
+                    .toLowerCase()
+                    .replace(/^edge a$/, 'edge A')
+                    .replace(/^end b$/, 'end B')}
+                </div>
+                <div className="cut-detail">
+                  track on {step.trackOn.toLowerCase()}
+                  {step.supportTrack && <span className="cut-warning"> · support the track</span>}
+                </div>
+                {step.sameAsBefore && <div className="cut-same">Same setting as cut {step.order - 1}</div>}
+              </td>
+              <td>
+                {format(step.length)}
+                {step.trackName && (
+                  <div className={step.trackName.startsWith('too') ? 'cut-warning' : 'cut-detail'}>
+                    {step.trackName}
+                  </div>
+                )}
+              </td>
+              <td>
+                <div className={step.letter ? 'cut-part' : undefined}>{step.comesOff}</div>
+                <div className="cut-detail">Left: {step.leftOver}</div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      ))}
+    </table>
   );
 }
