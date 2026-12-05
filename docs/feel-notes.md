@@ -28,13 +28,21 @@ an earlier fix. Where a note can be checked by a test, the test is named.
 
 ## Drawing boards (milestone 2)
 
-- **Three steps, and the last one is free.** A board is a corner, the opposite
-  corner, and a thickness. The thickness starts at the usual sheet, 3/4" or
-  18 mm, and Enter accepts it, so the common case is two clicks and a key.
-  Tested in `board-tool.test.ts`.
+- **A board is an edge, then a sweep.** Click a start point and draw the first
+  edge along an axis, then sweep the edge out square to itself and click for
+  the width. That second click makes a board of the thickness picked for new
+  boards. Raising it to a height is a separate action with Push/Pull. Adam asked
+  for this on 2026-12-05, replacing corner, opposite corner, thickness. Tested in
+  `board-tool.test.ts`.
+- **The sweep stays on the surface unless told otherwise.** On the floor or a
+  board face, the sweep stays on that surface. It goes straight off the surface
+  only when the cursor is right above one end of the edge, or when an arrow key
+  locks the way. An edge drawn straight up sweeps along the level, in the
+  upright plane the cursor is beside.
 - **Typing never needs a click first.** Digits typed while drawing go straight
-  to the measurement box. `24, 34 1/2` sets both sizes, `, 12` sets only the
-  second, and a size goes the way the cursor is already heading. Units can be
+  to the measurement box. One length sets the edge, then one sets the width;
+  `24, 12` sets both at once, and a length goes the way the cursor is already
+  heading. Units can be
   mixed: `18mm` works in an inch project.
 - **A typed thickness can follow the board.** Right after a board is drawn,
   typing a thickness corrects that board without adding an undo step. The chance
@@ -45,8 +53,6 @@ an earlier fix. Where a note can be checked by a test, the test is named.
   step that is still within about 8 pixels of the cursor: whole inches when
   zoomed out, finer fractions as you zoom in, never finer than the display
   precision. A quick drag gives 24" and not 23 15/16".
-- **The usual thickness is sticky.** While setting a thickness by hand, the
-  cursor catches on 3/4" or 18 mm when it passes within a few pixels.
 - **Snaps are exact.** Snapping to a corner returns the corner's own stored
   coordinates, not a rounded copy of where the cursor was. Corners win over
   midpoints and the origin, which win over edges, then faces, then the floor.
@@ -54,13 +60,13 @@ an earlier fix. Where a note can be checked by a test, the test is named.
 - **Things line up across space.** While drawing on a plane, a corner or edge
   under the cursor is carried onto the plane, with a dotted line back to it and
   an "In line with" label.
-- **Boards lie flat unless told otherwise.** The face is drawn on the floor or
-  on the board face that was clicked. Arrow keys stand it up: Right for a face
-  square to X, Left for Y, Up for flat, Down for automatic.
+- **Arrow keys lock the way.** While drawing the edge or sweeping it, Right
+  locks X, Left Y, Up Z, and Down goes back to automatic.
 - **Thickness grows the sensible way.** Up from the floor, away from the face it
   was drawn on, and otherwise toward the viewer.
-- **Escape and undo back out one step.** In the middle of drawing, both cancel
-  the current step and leave finished boards alone.
+- **Escape and undo back out one step.** While sweeping, both go back to
+  drawing the edge; while drawing the edge, both cancel. Finished boards are
+  left alone.
 - **Digits always mean measurements.** The number keys no longer switch views.
 - **Touch aims, then places.** A finger moves the preview while it is down and
   places the point when it lifts. Two fingers still pan and zoom.
