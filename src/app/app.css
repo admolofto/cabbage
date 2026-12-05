@@ -1163,7 +1163,7 @@ kbd {
   display: flex;
   flex: none;
   flex-direction: column;
-  height: min(40%, 380px);
+  height: 50%;
   min-height: 180px;
   background: var(--surface);
   border-top: 1px solid var(--rule);
@@ -1293,6 +1293,17 @@ kbd {
 
 .cutlist-views {
   margin-left: 4px;
+}
+
+/* Full screen: the 3D view stays loaded but out of sight, so it comes back as it was. */
+.app[data-cutlist-full] .view-area {
+  flex: 0 0 0;
+}
+
+.app[data-cutlist-full] .cutlist {
+  flex: 1;
+  height: auto;
+  border-top: 0;
 }
 
 /* Sheet layouts */

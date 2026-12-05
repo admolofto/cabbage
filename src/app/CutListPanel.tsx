@@ -42,6 +42,9 @@ interface CutListPanelProps {
   selection: ReadonlySet<string>;
   highlighted: ReadonlySet<string>;
   units: UnitSettings;
+  /** True while the cut list fills the window and the 3D view is out of sight. */
+  full: boolean;
+  onToggleFull: () => void;
   onClose: () => void;
 }
 
@@ -53,7 +56,16 @@ interface CutListPanelProps {
  * Part column renames boards that stand alone, all at once. The Sheets view
  * lays the parts out on full sheets.
  */
-export function CutListPanel({ editor, document, selection, highlighted, units, onClose }: CutListPanelProps) {
+export function CutListPanel({
+  editor,
+  document,
+  selection,
+  highlighted,
+  units,
+  full,
+  onToggleFull,
+  onClose,
+}: CutListPanelProps) {
   const groups = useMemo(() => buildCutList(document), [document]);
   const [view, setView] = useState<'parts' | 'sheets'>('parts');
   // One letter per cut list line, across the whole project, so a part is called the same thing everywhere.
@@ -102,6 +114,15 @@ export function CutListPanel({ editor, document, selection, highlighted, units, 
           </button>
           <button type="button" className="quiet-button" disabled={pieces === 0} onClick={() => window.print()}>
             Print
+          </button>
+          <button
+            type="button"
+            className="quiet-button"
+            aria-pressed={full}
+            title={full ? 'Shrink to half, with the model above' : 'Fill the window with the cut list'}
+            onClick={onToggleFull}
+          >
+            {full ? 'Half screen' : 'Full screen'}
           </button>
           <button type="button" className="icon-button" aria-label="Close cut list" onClick={onClose}>
             <CloseIcon />
