@@ -211,7 +211,11 @@ export function CutListPanel({
           {document.name} · {today}
         </span>
         <span className="cutlist-summary">
-          {pieces === 0 ? 'No parts yet' : `${plural(pieces, 'part')} in ${plural(groups.length, 'group')}`}
+          {pieces === 0
+            ? 'No parts yet'
+            : sections && view === 'parts'
+              ? `${plural(pieces, 'part')} in ${plural(sections.length, 'list')}`
+              : `${plural(pieces, 'part')} in ${plural(groups.length, 'group')}`}
         </span>
         <div className="cutlist-actions">
           <button
