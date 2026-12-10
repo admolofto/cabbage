@@ -1302,6 +1302,29 @@ kbd {
   margin-left: 4px;
 }
 
+/* By group: one heading per group or cabinet, its tables under it. */
+.cutlist-section {
+  max-width: 980px;
+  margin-top: 18px;
+}
+
+.cutlist-section + .cutlist-section {
+  padding-top: 6px;
+  border-top: 2px solid var(--rule);
+}
+
+.cutlist-section h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.cutlist-section h3 span {
+  margin-left: 10px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 400;
+}
+
 /* Full screen: the 3D view stays loaded but out of sight, so it comes back as it was. */
 .app[data-cutlist-full] .stage-main {
   flex: 0 0 0;

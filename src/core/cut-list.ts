@@ -1,6 +1,7 @@
 import { faceAxis, grainAxis, type Board } from './board';
 import { ownerId } from './cabinet';
 import { modelBoards, type CabbageDocument } from './document';
+import { ancestorsOf, childrenOf, treeItem, treeItemKind } from './groups';
 import { SHEET_SIZE, allMaterials, findMaterial, type Material } from './materials';
 import { formatLength, toInches, toMm, type Length, type UnitSettings } from './units';
 import { otherAxes } from './vec';
@@ -86,11 +87,12 @@ function fitsOnSheet(part: PartSize, grain: boolean): boolean {
   return withGrain || (!grain && part.length <= short && part.width <= long);
 }
 
-export function buildCutList(document: CabbageDocument): CutGroup[] {
+/** The cut list for the whole model, or for just the boards given. */
+export function buildCutList(document: CabbageDocument, boards: readonly Board[] = modelBoards(document)): CutGroup[] {
   const order = allMaterials(document.materials).map((material) => material.id);
   const groups = new Map<string, { material: Material; thickness: Length; parts: Map<string, CutPart> }>();
 
-  for (const board of modelBoards(document)) {
+  for (const board of boards) {
     const material = findMaterial(document.materials, board.materialId);
     const size = partSize(board, material.grain);
     const groupKey = `${material.id}|${size.thickness}`;
@@ -142,7 +144,16 @@ export function buildCutList(document: CabbageDocument): CutGroup[] {
         banding += part.quantity * (part.bandedLengthEdges * part.length + part.bandedWidthEdges * part.width);
       }
       const sheetsAtLeast = material.kind === 'sheet' ? Math.ceil(area / sheetArea - 1e-9) : 0;
-      return { key, material, thickness, parts: sorted, pieces, area, sheetsAtLeast, banding };
+      return {
+        key,
+        material,
+        thickness,
+        parts: sorted,
+        pieces,
+        area,
+        sheetsAtLeast,
+        banding,
+      };
     })
     .sort(
       (a, b) =>
@@ -150,6 +161,79 @@ export function buildCutList(document: CabbageDocument): CutGroup[] {
         // Thick stock first: it is usually the carcass, and what people look for first.
         b.thickness - a.thickness,
     );
+}
+
+/** The cut list for one group or cabinet: only the parts that sit directly in it. */
+export interface CutSection {
+  /** The group or cabinet, or null for the parts that are in neither. */
+  id: string | null;
+  /** Its name, after the names of the groups it sits inside, outermost first. */
+  path: readonly string[];
+  groups: readonly CutGroup[];
+  pieces: number;
+}
+
+function isContainer(document: CabbageDocument, id: string): boolean {
+  const kind = treeItemKind(document, id);
+  return kind === 'group' || kind === 'cabinet';
+}
+
+/**
+ * The group or cabinet a board belongs to: its own cabinet for a cabinet's
+ * part, otherwise the nearest group or cabinet it sits inside. A board inside
+ * another board goes with that board. Null when it is in none.
+ */
+function containerOf(document: CabbageDocument, board: Board): string | null {
+  const owner = board.cabinetId;
+  const chain =
+    owner !== undefined && treeItem(document, owner)
+      ? [owner, ...ancestorsOf(document, owner)]
+      : ancestorsOf(document, board.id);
+  return chain.find((id) => isContainer(document, id)) ?? null;
+}
+
+/**
+ * The cut list split up by group and cabinet, in the order of the object tree.
+ * Each group or cabinet lists only the parts directly in it, so a part is
+ * never counted twice; a group inside a group gets its own section, named
+ * with the path to it. Parts in no group come last.
+ */
+export function buildCutListByGroup(document: CabbageDocument): CutSection[] {
+  const byContainer = new Map<string | null, Board[]>();
+  for (const board of modelBoards(document)) {
+    const container = containerOf(document, board);
+    let list = byContainer.get(container);
+    if (!list) byContainer.set(container, (list = []));
+    list.push(board);
+  }
+  const order: string[] = [];
+  const visit = (id: string | null) => {
+    for (const child of childrenOf(document, id)) {
+      if (isContainer(document, child)) order.push(child);
+      visit(child);
+    }
+  };
+  visit(null);
+  const sections: CutSection[] = [];
+  for (const id of [...order, null]) {
+    const boards = byContainer.get(id);
+    if (!boards) continue;
+    const groups = buildCutList(document, boards);
+    const path =
+      id === null
+        ? ['Not in a group']
+        : [id, ...ancestorsOf(document, id)]
+            .filter((item) => isContainer(document, item))
+            .map((item) => treeItem(document, item)!.name)
+            .reverse();
+    sections.push({
+      id,
+      path,
+      groups,
+      pieces: groups.reduce((total, group) => total + group.pieces, 0),
+    });
+  }
+  return sections;
 }
 
 /** "2 length, 1 width", "All four", or nothing. */
@@ -195,9 +279,19 @@ function plainNumber(length: Length, units: UnitSettings): string {
  * shop drawing, and as plain numbers that other programs can add up.
  */
 export function cutListCsv(groups: readonly CutGroup[], units: UnitSettings): string {
+  return sectionsCsv([{ id: null, path: [], groups, pieces: 0 }], units, false);
+}
+
+/** The cut list by group as a spreadsheet file, with the group's name in the first column. */
+export function cutListByGroupCsv(sections: readonly CutSection[], units: UnitSettings): string {
+  return sectionsCsv(sections, units, true);
+}
+
+function sectionsCsv(sections: readonly CutSection[], units: UnitSettings, withGroup: boolean): string {
   const unit = units.system === 'imperial' ? 'in' : 'mm';
   const rows: (string | number)[][] = [
     [
+      ...(withGroup ? ['Group'] : []),
       'Material',
       'Thickness',
       'Quantity',
@@ -212,22 +306,25 @@ export function cutListCsv(groups: readonly CutGroup[], units: UnitSettings): st
       `Thickness (${unit})`,
     ],
   ];
-  for (const group of groups) {
-    for (const part of group.parts) {
-      rows.push([
-        group.material.name,
-        formatLength(group.thickness, units),
-        part.quantity,
-        partName(part),
-        formatLength(part.length, units),
-        formatLength(part.width, units),
-        group.material.grain ? 'Along length' : 'None',
-        part.bandedLengthEdges,
-        part.bandedWidthEdges,
-        plainNumber(part.length, units),
-        plainNumber(part.width, units),
-        plainNumber(group.thickness, units),
-      ]);
+  for (const section of sections) {
+    for (const group of section.groups) {
+      for (const part of group.parts) {
+        rows.push([
+          ...(withGroup ? [section.path.join(' / ')] : []),
+          group.material.name,
+          formatLength(group.thickness, units),
+          part.quantity,
+          partName(part),
+          formatLength(part.length, units),
+          formatLength(part.width, units),
+          group.material.grain ? 'Along length' : 'None',
+          part.bandedLengthEdges,
+          part.bandedWidthEdges,
+          plainNumber(part.length, units),
+          plainNumber(part.width, units),
+          plainNumber(group.thickness, units),
+        ]);
+      }
     }
   }
   // Spreadsheet programs expect a line ending they can all read.
