@@ -12,15 +12,19 @@ import {
 } from '../core/cutting';
 import type { CabbageDocument } from '../core/document';
 import type { Editor } from '../core/editor';
-import { parseLength, parseLengthList } from '../core/parse-length';
+import { parseLengthList } from '../core/parse-length';
 import { cutPlan, type CutInstruction, type CutPlan } from '../core/cut-instructions';
 import { CutCloseUp } from './CutCloseUp';
 import { layOutGroup, type LaidOutSheet } from '../core/sheet-layout';
 import { formatLength, toMm, type UnitSettings } from '../core/units';
-import { CommitField } from './Inspector';
+import { CommitField, commitLength } from './fields';
+import { ChevronIcon } from './icons';
+import { tip } from './Tooltips';
 
 /** How wide the longest sheet is drawn, in pixels. Shorter sheets are drawn to the same scale. */
-const SHEET_PIXELS = 520;
+const SHEET_PIXELS = 580;
+/** Room around a drawn sheet for the names of the edges and for cut numbers that sit on them. */
+const SHEET_MARGIN = { top: 12, right: 12, bottom: 26, left: 26 };
 
 interface SheetLayoutsProps {
   editor: Editor;
@@ -68,68 +72,69 @@ export function SheetLayouts({ editor, document, groups, highlighted, letters, u
     else editor.highlightParts([boardId], [ownerId(boardId)]);
   };
 
-  const setLength = (key: 'kerf' | 'trim' | 'narrow' | 'shortTrack' | 'longTrack') => (text: string) => {
-    const value = parseLength(text, units.system);
-    if (value !== null && value >= 0) editor.setCutting({ [key]: value });
-  };
+  const setLength = (key: CuttingLength) => (text: string) =>
+    commitLength(text, units, shared[key], (value) => {
+      if (value < 0) return false;
+      editor.setCutting({ [key]: value });
+      return true;
+    }, 'Can’t be less than zero');
 
   return (
     <div className="sheet-layouts">
-      <div className="sheet-settings">
-        <label className="field">
-          <span>Saw kerf</span>
-          <CommitField label="Saw kerf" value={formatLength(shared.kerf, units)} onCommit={setLength('kerf')} />
-        </label>
-        <label className="field">
-          <span>Trim each factory edge</span>
-          <CommitField label="Edge trim" value={formatLength(shared.trim, units)} onCommit={setLength('trim')} />
-        </label>
-        <label
-          className="field"
-          title="A piece narrower than this cannot carry the track, so the track goes on the other piece"
-        >
-          <span>Narrow piece under</span>
-          <CommitField
-            label="Narrow piece limit"
-            value={formatLength(shared.narrow, units)}
-            onCommit={setLength('narrow')}
-          />
-        </label>
-        <label className="field" title="The longest cut your short track makes">
-          <span>Short track</span>
-          <CommitField
-            label="Short track reach"
-            value={formatLength(shared.shortTrack, units)}
-            onCommit={setLength('shortTrack')}
-          />
-        </label>
-        <label className="field" title="The longest cut your long track makes">
-          <span>Long track</span>
-          <CommitField
-            label="Long track reach"
-            value={formatLength(shared.longTrack, units)}
-            onCommit={setLength('longTrack')}
-          />
-        </label>
-        <label className="field">
-          <span>Layout</span>
-          <select
-            value={shared.layout}
-            onChange={(event) => editor.setCutting({ layout: event.target.value as LayoutMode })}
-          >
-            {LAYOUT_MODES.map((mode) => (
-              <option key={mode.id} value={mode.id}>
-                {mode.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <p className="sheet-note">
-        {LAYOUT_HELP[shared.layout]} Make the cuts in order. Every reading is a tape measurement from an edge you have
-        already cut, and the track goes on the side you measured unless it says otherwise. Edge A runs along the bottom
-        of each sheet and end B up its left side. Grain runs the long way.
-      </p>
+      <details className="sheet-settings">
+        <summary>
+          <strong>Saw and layout</strong>
+          <span>
+            {LAYOUT_MODES.find((mode) => mode.id === shared.layout)?.name}, {formatLength(shared.kerf, units)} kerf,{' '}
+            {formatLength(shared.trim, units)} edge trim, tracks reach {formatLength(shared.shortTrack, units)} and{' '}
+            {formatLength(shared.longTrack, units)}
+          </span>
+          <ChevronIcon />
+        </summary>
+        <div className="sheet-settings-fields">
+          <label className="field">
+            <span>Layout</span>
+            <select
+              value={shared.layout}
+              onChange={(event) => editor.setCutting({ layout: event.target.value as LayoutMode })}
+            >
+              {LAYOUT_MODES.map((mode) => (
+                <option key={mode.id} value={mode.id}>
+                  {mode.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {CUTTING_LENGTHS.map(({ key, label, note }) => (
+            <label key={key} className="field" {...tip(label, { note })}>
+              <span>{label}</span>
+              <CommitField label={label} value={formatLength(shared[key], units)} onCommit={setLength(key)} />
+            </label>
+          ))}
+        </div>
+        <p className="sheet-note">{LAYOUT_HELP[shared.layout]}</p>
+      </details>
+      {sheetGroups.length > 0 && (
+        <ul className="sheet-legend" aria-label="How to read the sheets">
+          <li>
+            <i data-kind="edge" />
+            Edge A and end B: trim these first, then measure from them
+          </li>
+          <li>
+            <i data-kind="rip" />
+            Rip, along the sheet
+          </li>
+          <li>
+            <i data-kind="cross" />
+            Crosscut
+          </li>
+          <li>
+            <i data-kind="scrap" />
+            Scrap
+          </li>
+          <li>Make the cuts in number order. Click one for a close-up.</li>
+        </ul>
+      )}
       {sheetGroups.map((group, index) => {
         const { settings, layout } = layouts[index]!;
         const used =
@@ -137,6 +142,7 @@ export function SheetLayouts({ editor, document, groups, highlighted, letters, u
         return (
           <section key={group.key} className="sheet-group">
             <h3>
+              <i className="swatch" style={{ background: group.material.color }} />
               <strong>
                 {group.material.name}, {formatLength(group.thickness, units)}
               </strong>
@@ -186,6 +192,20 @@ export function SheetLayouts({ editor, document, groups, highlighted, letters, u
     </div>
   );
 }
+
+type CuttingLength = 'kerf' | 'trim' | 'narrow' | 'shortTrack' | 'longTrack';
+
+const CUTTING_LENGTHS: readonly { key: CuttingLength; label: string; note: string }[] = [
+  { key: 'kerf', label: 'Saw kerf', note: 'The width of wood the blade turns to dust.' },
+  { key: 'trim', label: 'Edge trim', note: 'How much to take off a factory edge to get a clean, straight one.' },
+  {
+    key: 'narrow',
+    label: 'Narrow piece under',
+    note: 'A piece narrower than this cannot carry the track, so the track goes on the other piece.',
+  },
+  { key: 'shortTrack', label: 'Short track', note: 'The longest cut your short track makes.' },
+  { key: 'longTrack', label: 'Long track', note: 'The longest cut your long track makes.' },
+];
 
 const LAYOUT_HELP: Record<LayoutMode, string> = {
   fewest: 'Parts are packed to use as few sheets as possible.',
@@ -284,6 +304,7 @@ function SheetPage(props: SheetPageProps) {
           total={plan.steps.length}
           sheetTitle={title}
           settings={settings}
+          system={units.system}
           format={format}
           onStep={(order) => setOpen(Math.min(plan.steps.length, Math.max(1, order)))}
           onClose={() => setOpen(null)}
@@ -318,6 +339,7 @@ function SheetDrawing({
   small = false,
 }: SheetDrawingProps) {
   const scale = small ? 220 / toMm(settings.sheet.length) : fullScale;
+  const margin = small ? { top: 3, right: 3, bottom: 3, left: 3 } : SHEET_MARGIN;
   const px = (length: number) => toMm(length) * scale;
   const width = px(settings.sheet.length);
   const height = px(settings.sheet.width);
@@ -336,9 +358,9 @@ function SheetDrawing({
     <svg
       className="sheet-drawing"
       data-small={small || undefined}
-      viewBox={`-14 -1 ${width + 16} ${height + 16}`}
-      width={width + 16}
-      height={height + 16}
+      viewBox={`${-margin.left} ${-margin.top} ${width + margin.left + margin.right} ${height + margin.top + margin.bottom}`}
+      width={width + margin.left + margin.right}
+      height={height + margin.top + margin.bottom}
       role="img"
       aria-label={`${sheet.parts.length} parts, ${sheet.cuts.length} cuts`}
     >
@@ -361,9 +383,10 @@ function SheetDrawing({
         return (
           <g key={index} className="sheet-leftover" data-keep={left.keep || undefined}>
             <rect x={x} y={y} width={w} height={h} fill={left.keep ? undefined : 'url(#sheet-scrap)'} />
-            {left.keep && !small && w > 70 && h > 16 && (
-              <text x={x + w / 2} y={y + h / 2 + 3.5} textAnchor="middle" className="sheet-leftover-label">
-                {left.name}
+            {left.keep && !small && w > 52 && h > 40 && (
+              // Below the middle, where the number of the cut that frees it sits.
+              <text x={x + w / 2 + 4} y={y + h / 2 + 22} textAnchor="middle" className="sheet-leftover-label">
+                {w > left.name.length * 5 + 16 ? left.name : 'Offcut'}
               </text>
             )}
           </g>
@@ -422,16 +445,11 @@ function SheetDrawing({
       <line className="sheet-edge" x1={px(endB)} y1={height - px(edgeA)} x2={px(endB)} y2={0} />
       {!small && (
         <>
-          <text className="sheet-edge-label" x={width / 2} y={height + 12} textAnchor="middle">
+          {/* Named away from the middle, where the numbers of the trim cuts sit. */}
+          <text className="sheet-edge-label" x={8} y={height + 16}>
             Edge A
           </text>
-          <text
-            className="sheet-edge-label"
-            x={-5}
-            y={height / 2}
-            textAnchor="middle"
-            transform={`rotate(-90 -5 ${height / 2})`}
-          >
+          <text className="sheet-edge-label" transform={`translate(-10 ${height - 8}) rotate(-90)`}>
             End B
           </text>
         </>

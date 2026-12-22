@@ -19,6 +19,7 @@ import {
   PlaneGeometry,
   Scene,
   ShaderMaterial,
+  ShadowMaterial,
   Sphere,
   Vector2,
   Vector3,
@@ -38,20 +39,25 @@ import { UP } from './camera-math';
 
 const COLORS = {
   board: '#ead9b4',
-  boardSelected: '#cfe0f3',
+  boardSelected: '#c3dafa',
   banding: '#8f6b3e',
   bandingSelected: '#6f9bd8',
-  boardEdge: '#3d3427',
+  boardEdge: '#3a3226',
   highlight: '#1c64d1',
   /** Parts picked out from the cut list: a warm color nothing else in the view uses. */
   part: '#f2a33a',
   partEdge: '#d9480f',
   preview: '#1c64d1',
-  grid: '#3c4a41',
+  grid: '#3b5145',
+  shadow: '#14281e',
   axisX: '#c4513a',
   axisY: '#4f8f3a',
   axisZ: '#3b76b8',
 } as const;
+
+/** The way to the sun: over the left shoulder of someone standing in front of the cabinets. */
+const SUN = new Vector3(-0.62, -1, 1.45).normalize();
+const SHADOW_MAP_SIZE = 2048;
 
 /** What the view frames when the model is empty: about a sheet of plywood around the origin. */
 const EMPTY_BOUNDS = new Sphere(new Vector3(450, 300, 250), 900);
@@ -85,8 +91,8 @@ const GRID_FRAGMENT_SHADER = /* glsl */ `
   }
 
   void main() {
-    float minor = gridLayer(uMinor) * 0.14;
-    float major = gridLayer(uMajor) * 0.36;
+    float minor = gridLayer(uMinor) * 0.1;
+    float major = gridLayer(uMajor) * 0.19;
     float falloff = 1.0 - smoothstep(uRadius * 0.3, uRadius, distance(vWorld, uCenter));
     float alpha = max(minor, major) * falloff;
     if (alpha < 0.004) discard;
@@ -179,6 +185,14 @@ export class ViewportScene {
   private readonly grid = createGrid();
   private readonly axes = createAxes();
   private readonly floor = new Plane(UP.clone(), 0);
+  private readonly sun = new DirectionalLight('#fffaf0', 1.75);
+  /** The floor itself is never drawn, only the shadows that land on it. */
+  private readonly shade = new Mesh(
+    new PlaneGeometry(2, 2),
+    new ShadowMaterial({ color: COLORS.shadow, opacity: 0.17, depthWrite: false }),
+  );
+  /** True when something that casts a shadow moved, came, or went since the shadows were last worked out. */
+  private shadowsStale = true;
 
   // Every board is the same unit cube, stretched. Faces sit a hair behind their
   // own outlines so edges always draw crisply.
@@ -200,10 +214,15 @@ export class ViewportScene {
   constructor() {
     const { scene } = this;
 
-    scene.add(new HemisphereLight('#ffffff', '#b8ae99', 2.1));
-    const sun = new DirectionalLight('#fff6e6', 1.5);
-    sun.position.set(-0.55, -1, 1.3);
-    scene.add(sun);
+    scene.add(new HemisphereLight('#ffffff', '#d2d0c2', 2.1));
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+    this.sun.shadow.radius = 3;
+    scene.add(this.sun, this.sun.target);
+    this.shade.receiveShadow = true;
+    // Drawn before the grid, so the lines stay crisp across a shadow.
+    this.shade.renderOrder = -1;
+    scene.add(this.shade);
 
     scene.add(this.grid);
     for (const axis of this.axes) scene.add(axis.line);
@@ -279,6 +298,7 @@ export class ViewportScene {
         this.views.delete(id);
       }
       this.updateBounds();
+      this.shadowsStale = true;
     }
 
     for (const board of boards) {
@@ -287,6 +307,7 @@ export class ViewportScene {
       if (!view) {
         const mesh = new Mesh(this.cube, this.faceMaterial(COLORS.board));
         const outline = new LineSegments(this.cubeEdges, this.edgeMaterials.plain);
+        mesh.castShadow = mesh.receiveShadow = true;
         view = { shown, mesh, outline, painted: '' };
         this.views.set(board.id, view);
         this.model.add(mesh, outline);
@@ -294,6 +315,7 @@ export class ViewportScene {
         continue;
       }
       view.shown = shown;
+      this.shadowsStale = true;
       fitToBox(view.mesh, shown);
       fitToBox(view.outline, shown);
     }
@@ -332,6 +354,34 @@ export class ViewportScene {
       // Highlighted outlines draw last so a neighbor's plain edge never covers them.
       view.outline.renderOrder = look === 'plain' ? 0 : look === 'part' ? 5 : 3;
     }
+  }
+
+  /**
+   * Aims the sun at the model when something in it has moved, and reports
+   * whether the shadows have to be drawn again. Turning the view alone never
+   * needs it, so orbiting a large model costs nothing extra.
+   */
+  updateShadows(): boolean {
+    if (!this.shadowsStale) return false;
+    this.shadowsStale = false;
+    const { center } = this.modelBounds;
+    // Room around the model, for a board that is being carried away from it.
+    const radius = this.modelBounds.radius * 1.5;
+    const { sun, shade } = this;
+    sun.target.position.copy(center);
+    sun.position.copy(center).addScaledVector(SUN, radius * 2);
+    const { camera } = sun.shadow;
+    camera.left = camera.bottom = -radius;
+    camera.right = camera.top = radius;
+    camera.near = radius * 0.5;
+    camera.far = radius * 8;
+    camera.updateProjectionMatrix();
+    // Pushed in by about a texel, so a flat face does not speckle itself with shadow.
+    sun.shadow.normalBias = ((radius * 2) / SHADOW_MAP_SIZE) * 1.6;
+    // A shadow reaches as far across the floor as the model is high, and the sun is steeper than that.
+    shade.position.set(center.x, center.y, 0);
+    shade.scale.setScalar(radius * 4 + Math.abs(center.z) * 2);
+    return true;
   }
 
   private faceMaterial(color: string): MeshLambertMaterial {
@@ -448,6 +498,7 @@ export class ViewportScene {
       materials.add(material);
     }
     geometries.add(this.cube).add(this.cubeEdges);
+    this.sun.dispose();
     for (const geometry of geometries) geometry.dispose();
     for (const material of materials) material.dispose();
   }

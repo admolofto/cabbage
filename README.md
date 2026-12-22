@@ -77,3 +77,7 @@ Notes on how the controls should feel, and why, are kept in
 ## License
 
 [MIT](LICENSE)
+
+The interface is set in [Archivo](https://github.com/Omnibus-Type/Archivo) by
+Omnibus-Type, which is built into the app under the
+[SIL Open Font License 1.1](https://openfontlicense.org).

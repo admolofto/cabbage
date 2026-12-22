@@ -1,8 +1,9 @@
 import { useEffect, type ReactNode } from 'react';
 import type { CutInstruction, Rect } from '../core/cut-instructions';
 import type { ResolvedCutting } from '../core/cutting';
-import { inchFraction, toMm } from '../core/units';
+import { inchFraction, toMm, type UnitSystem } from '../core/units';
 import { CloseIcon } from './icons';
+import { TapeBlade } from './MeasureTape';
 
 /** The room the piece is drawn in, in pixels. */
 const BOX_W = 900;
@@ -17,6 +18,7 @@ interface CutCloseUpProps {
   total: number;
   sheetTitle: string;
   settings: ResolvedCutting;
+  system: UnitSystem;
   format: (length: number) => string;
   onStep: (order: number) => void;
   onClose: () => void;
@@ -30,7 +32,7 @@ interface CutCloseUpProps {
  * the track on its side of the marks and the kerf on the other, and what
  * comes off and what is left. The arrow keys step to the cut before or after.
  */
-export function CutCloseUp({ step, total, sheetTitle, settings, format, onStep, onClose, map }: CutCloseUpProps) {
+export function CutCloseUp({ step, total, sheetTitle, settings, system, format, onStep, onClose, map }: CutCloseUpProps) {
   useEffect(() => {
     // Caught before anything else on the page, so arrow keys step through cuts instead of driving a tool.
     const onKey = (event: KeyboardEvent) => {
@@ -49,19 +51,6 @@ export function CutCloseUp({ step, total, sheetTitle, settings, format, onStep, 
   const rip = step.direction === 'rip';
   const facts: [string, ReactNode][] = [
     ['Piece in your hands', step.piece],
-    [
-      'Tape reading',
-      <>
-        <strong className="closeup-reading">{format(step.reading)}</strong>
-        {step.plusKerf && (
-          <span className="cut-note">
-            {' '}
-            ({format(step.size)} strip plus {format(settings.kerf)} kerf)
-          </span>
-        )}
-        {step.sameAsBefore && <div className="cut-same">Same setting as cut {step.order - 1}</div>}
-      </>,
-    ],
     ['Measured from', step.from],
     [
       'Track',
@@ -102,6 +91,19 @@ export function CutCloseUp({ step, total, sheetTitle, settings, format, onStep, 
         </header>
         <div className="closeup-body">
           <PieceDrawing step={step} format={format} rip={rip} />
+          <section className="closeup-tape" aria-label="Tape reading">
+            <div>
+              <h3>Mark at</h3>
+              <strong className="closeup-reading">{format(step.reading)}</strong>
+              {step.plusKerf && (
+                <span className="cut-note">
+                  {format(step.size)} strip plus {format(settings.kerf)} kerf
+                </span>
+              )}
+              {step.sameAsBefore && <span className="cut-same">Same setting as cut {step.order - 1}</span>}
+            </div>
+            <TapeBlade length={step.reading} system={system} width={620} height={52} pixelsPerStep={8} />
+          </section>
           <dl className="closeup-facts">
             {facts.map(([label, value]) => (
               <div key={label}>
@@ -110,27 +112,25 @@ export function CutCloseUp({ step, total, sheetTitle, settings, format, onStep, 
               </div>
             ))}
           </dl>
+          <div className="closeup-map">{map}</div>
         </div>
         <footer className="closeup-footer">
-          <div className="closeup-map">{map}</div>
-          <div className="closeup-nav">
-            <button
-              type="button"
-              className="quiet-button"
-              disabled={step.order <= 1}
-              onClick={() => onStep(step.order - 1)}
-            >
-              ← Cut {step.order - 1}
-            </button>
-            <button
-              type="button"
-              className="quiet-button"
-              disabled={step.order >= total}
-              onClick={() => onStep(step.order + 1)}
-            >
-              Cut {step.order + 1} →
-            </button>
-          </div>
+          <button
+            type="button"
+            className="toggle-button"
+            disabled={step.order <= 1}
+            onClick={() => onStep(step.order - 1)}
+          >
+            {step.order <= 1 ? 'First cut' : `← Cut ${step.order - 1}`}
+          </button>
+          <button
+            type="button"
+            className="solid-button"
+            disabled={step.order >= total}
+            onClick={() => onStep(step.order + 1)}
+          >
+            {step.order >= total ? 'Last cut' : `Cut ${step.order + 1} →`}
+          </button>
         </footer>
       </div>
     </div>

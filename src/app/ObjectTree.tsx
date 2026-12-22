@@ -13,6 +13,7 @@ import {
   type TreeItemKind,
 } from '../core/groups';
 import { CloseIcon } from './icons';
+import { tip } from './Tooltips';
 
 type RowKind = 'root' | TreeItemKind | 'parts' | 'part' | 'guides' | 'guide';
 
@@ -330,31 +331,43 @@ export function ObjectTree({ editor, document, selection, highlighted, hovered, 
 
   const anyGroupSelected = [...selection].some((id) => treeItemKind(document, id) === 'group');
   const anyItemSelected = [...selection].some((id) => treeItemKind(document, id) !== undefined);
+  const items = [...document.boards, ...document.cabinets, ...document.groups];
+  const nothingYet = items.length === 0;
+  // How to nest things is said until the first time something is, and then stays out of the way.
+  const neverNested = items.length > 1 && items.every((item) => item.parentId === undefined);
 
   return (
     <aside className="object-tree" aria-label="Objects">
-      <header className="object-tree-header">
+      <header className="dock-header">
         <h2>Objects</h2>
-        <div className="object-tree-actions">
+        <div className="dock-actions">
+          {anyItemSelected && (
+            <button
+              type="button"
+              className="quiet-button"
+              onClick={() => editor.groupSelection()}
+              {...tip('Put the selection into a new group', { keys: 'Ctrl G' })}
+            >
+              Group
+            </button>
+          )}
+          {anyGroupSelected && (
+            <button
+              type="button"
+              className="quiet-button"
+              onClick={() => editor.ungroupSelection()}
+              {...tip('Take the group apart', { keys: 'Ctrl Shift G', note: 'What is inside stays in the model.' })}
+            >
+              Ungroup
+            </button>
+          )}
           <button
             type="button"
-            className="quiet-button"
-            disabled={!anyItemSelected}
-            title="Put the selection into a new group (Ctrl+G)"
-            onClick={() => editor.groupSelection()}
+            className="icon-button"
+            aria-label="Close objects"
+            onClick={onClose}
+            {...tip('Close', { keys: 'N' })}
           >
-            Group
-          </button>
-          <button
-            type="button"
-            className="quiet-button"
-            disabled={!anyGroupSelected}
-            title="Take the selected groups apart, keeping what is inside (Ctrl+Shift+G)"
-            onClick={() => editor.ungroupSelection()}
-          >
-            Ungroup
-          </button>
-          <button type="button" className="icon-button" aria-label="Close objects" title="Close (N)" onClick={onClose}>
             <CloseIcon />
           </button>
         </div>
@@ -425,7 +438,7 @@ export function ObjectTree({ editor, document, selection, highlighted, hovered, 
                   }}
                 />
               ) : (
-                <span className="tree-name" title={row.kind === 'root' ? 'The whole model. Drop here to take things out of their groups.' : row.name}>
+                <span className="tree-name" title={row.name}>
                   {row.name}
                 </span>
               )}
@@ -437,9 +450,12 @@ export function ObjectTree({ editor, document, selection, highlighted, hovered, 
         })}
         <div className="tree-tail" />
       </div>
-      <p className="object-tree-hint">
-        Drag onto a row to put inside it. Drag to the top row to take out.
-      </p>
+      {nothingYet && <p className="dock-hint">Every board, cabinet, and group you add is listed here.</p>}
+      {neverNested && (
+        <p className="dock-hint">
+          Drag a row onto another to put it inside. Drag it to the top row to take it out again.
+        </p>
+      )}
       {drag && (
         <div className="tree-ghost" style={{ left: drag.x + 14, top: drag.y + 10 }} data-blocked={drag.target === undefined || undefined}>
           {drag.label}

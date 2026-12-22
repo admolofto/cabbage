@@ -104,11 +104,12 @@ function parseTerm(text: string, system: UnitSystem): Length | null {
 
 /**
  * Returns the length in document units, or null when the text is not a
- * measurement. Simple sums work too: "36 - 3/4 * 2" is 34 1/2. A plus or minus
- * needs a space on both sides, so "34-1/2" still means 34 1/2.
+ * measurement. Simple sums work too: "36 - 3/4 * 2" is 34 1/2. A minus needs a
+ * space on both sides, so "34-1/2" still means 34 1/2. A plus can only mean a
+ * sum, so it needs none.
  */
 export function parseLength(input: string, system: UnitSystem): Length | null {
-  const parts = input.trim().split(/\s+([+-])\s+/);
+  const parts = input.trim().replace(/(?<=\S)\s*\+\s*/g, ' + ').split(/\s+([+-])\s+/);
   let total = 0;
   for (let index = 0; index < parts.length; index += 2) {
     const term = parseTerm(parts[index]!, system);

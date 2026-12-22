@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, useState } from 'react';
 import {
   CABINET_KIND_NAMES,
   PART_GROUPS,
@@ -14,17 +14,21 @@ import { THICKNESS_PRESETS, allMaterials, type Material } from '../core/material
 import {
   FRONT_PRESETS,
   MOST_OPENINGS,
+  doorCount,
+  drawerDepth,
   frontHeights,
+  frontRows,
   matchingPreset,
   presetOpenings,
-  drawerDepth,
   slideLength,
   type FrontPreset,
   type Opening,
 } from '../core/openings';
-import { parseLength } from '../core/parse-length';
-import { formatLength, type UnitSettings } from '../core/units';
-import { CommitField, shared } from './Inspector';
+import { formatLength, toMm, type UnitSettings } from '../core/units';
+import { CommitField, LengthField, PanelSection, commitLength, shared } from './fields';
+import { CloseIcon, PlusIcon } from './icons';
+import { PanelHead } from './Inspector';
+import { tip } from './Tooltips';
 
 type LengthKey = 'width' | 'height' | 'depth' | 'toeKick';
 
@@ -50,79 +54,70 @@ export function CabinetPanel({ editor, cabinets, materials, units }: CabinetPane
   const ids = cabinets.map((cabinet) => cabinet.id);
   const key = ids.join(' ');
   const one = cabinets.length === 1 ? cabinets[0]! : null;
-  const name = shared(cabinets, (cabinet) => cabinet.name);
   const materialId = shared(cabinets, (cabinet) => cabinet.materialId);
   const shelves = shared(cabinets, (cabinet) => cabinet.shelves);
   const room = cabinets.every((cabinet) => cabinet.shelves < mostShelves(cabinet));
 
   return (
     <aside className="inspector cabinet-panel" aria-label="Cabinet details">
-      <h2>{one ? `${CABINET_KIND_NAMES[one.kind]} cabinet` : `${cabinets.length} cabinets`}</h2>
+      <PanelHead
+        editor={editor}
+        kind={one ? `${CABINET_KIND_NAMES[one.kind]} cabinet` : `${cabinets.length} cabinets`}
+        name={{
+          key,
+          value: shared(cabinets, (cabinet) => cabinet.name),
+          onCommit: (value) => void editor.renameCabinets(ids, value),
+        }}
+      />
 
-      <label className="field">
-        <span>Name</span>
-        <CommitField
-          key={key}
-          label="Name"
-          value={name ?? ''}
-          placeholder={name === null ? 'Several names' : undefined}
-          onCommit={(value) => editor.renameCabinets(ids, value)}
-        />
-      </label>
-
-      <div className="size-fields">
-        {LENGTHS.map(({ key: field, label }) => {
-          const value = shared(cabinets, (cabinet) => cabinet[field]);
-          return (
-            <label key={field} className="field field-row">
-              <span>{label}</span>
-              <CommitField
-                key={key}
-                label={label}
-                value={value === null ? '' : formatLength(value, units)}
-                placeholder={value === null ? 'Several' : undefined}
-                onCommit={(text) => {
-                  const length = parseLength(text, units.system);
-                  // A size that cannot be read or built is turned down, and the box goes back to what is there.
-                  if (length !== null) editor.resizeCabinets(ids, { [field]: length });
-                }}
-              />
-            </label>
-          );
-        })}
-
-        <div className="field field-row">
-          <span>Shelves</span>
-          <div className="stepper" role="group" aria-label="Shelves">
-            <button
-              type="button"
-              aria-label="One shelf fewer"
-              disabled={shelves === null || shelves === 0}
-              onClick={() => shelves !== null && editor.resizeCabinets(ids, { shelves: shelves - 1 })}
-            >
-              −
-            </button>
-            <output aria-live="polite">{shelves ?? 'Several'}</output>
-            <button
-              type="button"
-              aria-label="One shelf more"
-              disabled={shelves === null || !room}
-              onClick={() => shelves !== null && editor.resizeCabinets(ids, { shelves: shelves + 1 })}
-            >
-              +
-            </button>
+      <PanelSection title="Size">
+        <div className="field-grid">
+          {LENGTHS.map(({ key: field, label }) => (
+            <LengthField
+              key={`${key} ${field}`}
+              label={label}
+              value={shared(cabinets, (cabinet) => cabinet[field])}
+              units={units}
+              onChange={(length) => editor.resizeCabinets(ids, { [field]: length })}
+              refusal="Can’t be built that size"
+            />
+          ))}
+          <div className="field">
+            <span>Shelves</span>
+            <div className="stepper" role="group" aria-label="Shelves">
+              <button
+                type="button"
+                aria-label="One shelf fewer"
+                disabled={shelves === null || shelves === 0}
+                onClick={() => shelves !== null && editor.resizeCabinets(ids, { shelves: shelves - 1 })}
+              >
+                −
+              </button>
+              <output aria-live="polite">{shelves ?? '–'}</output>
+              <button
+                type="button"
+                aria-label="One shelf more"
+                disabled={shelves === null || !room}
+                onClick={() => shelves !== null && editor.resizeCabinets(ids, { shelves: shelves + 1 })}
+              >
+                +
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      </PanelSection>
 
       <FrontsSection editor={editor} cabinets={cabinets} units={units} />
 
-      <div className="field" role="group" aria-label="Materials">
-        <span>Materials and thicknesses</span>
+      {cabinets.some((cabinet) => cabinet.openings.some((row) => row.kind === 'drawer')) && (
+        <DrawerSizes editor={editor} cabinets={cabinets} units={units} />
+      )}
+
+      <PanelSection title="Materials">
         <div className="part-rows">
           <span className="part-name">Case</span>
           <select
-            aria-label="Material"
+            aria-label="Case material"
             value={materialId ?? ''}
             onChange={(event) => editor.setCabinetMaterial(ids, event.target.value)}
           >
@@ -146,6 +141,7 @@ export function CabinetPanel({ editor, cabinets, materials, units }: CabinetPane
                 <select
                   aria-label={`${PART_GROUP_NAMES[group]} material`}
                   value={own ?? 'several'}
+                  data-inherited={own === '' || undefined}
                   onChange={(event) => editor.setCabinetPartMaterial(ids, group, event.target.value || null)}
                 >
                   {own === null && (
@@ -165,15 +161,20 @@ export function CabinetPanel({ editor, cabinets, materials, units }: CabinetPane
             );
           })}
         </div>
-      </div>
+      </PanelSection>
 
-      <div className="field">
-        <button type="button" className="quiet-button unlock-button" onClick={() => editor.unlockCabinets(ids)}>
+      <div className="panel-foot">
+        <button
+          type="button"
+          className="toggle-button"
+          onClick={() => editor.unlockCabinets(ids)}
+          {...tip('Unlock into boards', {
+            note: 'Leaves plain boards you can change one by one. They no longer resize together.',
+            side: 'top',
+          })}
+        >
           Unlock into boards
         </button>
-        <span className="inspector-note">
-          Unlocking leaves plain boards you can change one by one. They no longer resize together.
-        </span>
       </div>
     </aside>
   );
@@ -245,7 +246,8 @@ interface FrontsSectionProps {
 
 /**
  * The doors and drawers of the selected cabinets: a preset for any number of
- * them, and the rows one by one when a single cabinet is selected.
+ * them, and when a single cabinet is selected, its rows one by one beside a
+ * small drawing of the front.
  */
 function FrontsSection({ editor, cabinets, units }: FrontsSectionProps) {
   const ids = cabinets.map((cabinet) => cabinet.id);
@@ -256,27 +258,28 @@ function FrontsSection({ editor, cabinets, units }: FrontsSectionProps) {
   const set = (openings: readonly Opening[]) => editor.setCabinetOpenings(ids, openings);
 
   return (
-    <div className="field fronts" role="group" aria-label="Doors and drawers">
-      <span>Doors and drawers</span>
-      <select
-        aria-label="Front layout"
-        value={preset ?? ''}
-        onChange={(event) => set(presetOpenings(event.target.value as FrontPreset, units.system))}
-      >
-        <option value="" disabled>
-          {same ? 'Custom' : 'Several'}
-        </option>
-        {FRONT_PRESETS.map(({ id, label }) => (
-          <option key={id} value={id}>
-            {label}
+    <PanelSection
+      title="Doors and drawers"
+      action={
+        <select
+          className="quiet-select"
+          aria-label="Front layout"
+          value={preset ?? ''}
+          onChange={(event) => set(presetOpenings(event.target.value as FrontPreset, units.system))}
+        >
+          <option value="" disabled>
+            {same ? 'Custom' : 'Several'}
           </option>
-        ))}
-      </select>
+          {FRONT_PRESETS.map(({ id, label }) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
+        </select>
+      }
+    >
       {one && <FrontRows cabinet={one} units={units} onChange={set} />}
-      {cabinets.some((cabinet) => cabinet.openings.some((row) => row.kind === 'drawer')) && (
-        <DrawerSizes editor={editor} cabinets={cabinets} units={units} />
-      )}
-    </div>
+    </PanelSection>
   );
 }
 
@@ -284,51 +287,52 @@ function FrontsSection({ editor, cabinets, units }: FrontsSectionProps) {
 function DrawerSizes({ editor, cabinets, units }: FrontsSectionProps) {
   const ids = cabinets.map((cabinet) => cabinet.id);
   const key = ids.join(' ');
-  const width = shared(cabinets, drawerWidth);
   const depth = shared(cabinets, drawerDepth);
   const auto = cabinets.every((cabinet) => cabinet.drawerDepth === null);
   const slide = shared(cabinets, slideLength);
+  const clearance = shared(cabinets, (cabinet) => cabinet.build.slideClearance);
+  const refusal = 'Won’t fit in this cabinet';
   return (
-    <div className="size-fields drawer-sizes" role="group" aria-label="Drawer boxes">
-      <label className="field field-row">
-        <span>Box width</span>
-        <CommitField
-          key={key}
-          label="Drawer box width"
-          value={width === null ? '' : formatLength(width, units)}
-          placeholder={width === null ? 'Several' : undefined}
-          onCommit={(text) => {
-            const length = parseLength(text, units.system);
-            if (length !== null) editor.resizeCabinetDrawers(ids, { width: length });
-          }}
+    <PanelSection title="Drawer boxes">
+      <div className="field-grid">
+        <LengthField
+          key={`${key} width`}
+          label="Width"
+          fullLabel="Drawer box width"
+          value={shared(cabinets, drawerWidth)}
+          units={units}
+          onChange={(length) => editor.resizeCabinetDrawers(ids, { width: length })}
+          refusal={refusal}
         />
-      </label>
-      <label className="field field-row">
-        <span>Box depth</span>
-        <CommitField
-          key={key}
-          label="Drawer box depth"
-          value={auto || depth === null ? '' : formatLength(depth, units)}
-          placeholder={depth === null ? 'Several' : `${formatLength(depth, units)} auto`}
-          onCommit={(text) => {
-            const trimmed = text.trim().toLowerCase();
-            if (trimmed === '' || trimmed.startsWith('auto')) {
-              editor.resizeCabinetDrawers(ids, { depth: null });
-              return;
-            }
-            const length = parseLength(text, units.system);
-            if (length !== null) editor.resizeCabinetDrawers(ids, { depth: length });
-          }}
-        />
-      </label>
-      <span className="inspector-note">
-        The width leaves {formatLength(Math.round((cabinets[0]!.build.slideClearance)), units)} each side for slides
-        and keeps that room as the cabinet changes width.{' '}
-        {auto && slide !== null ? `The depth fits ${formatLength(slide, units)} slides. ` : ''}
-        Leave the depth empty for the longest slide that fits.
-      </span>
-    </div>
+        <label className="field">
+          <span>Depth</span>
+          <CommitField
+            key={`${key} depth`}
+            label="Drawer box depth"
+            value={auto || depth === null ? '' : formatLength(depth, units)}
+            placeholder={depth === null ? 'Several' : `${formatLength(depth, units)} auto`}
+            onCommit={(text) => {
+              if (isAuto(text)) {
+                editor.resizeCabinetDrawers(ids, { depth: null });
+                return;
+              }
+              return commitLength(text, units, auto ? null : depth, (length) => editor.resizeCabinetDrawers(ids, { depth: length }), refusal);
+            }}
+          />
+        </label>
+      </div>
+      <p className="panel-note">
+        {clearance !== null && `Leaves ${formatLength(clearance, units)} a side for slides. `}
+        {auto && slide !== null ? `Fits ${formatLength(slide, units)} slides.` : 'Clear the depth to fit the longest slide.'}
+      </p>
+    </PanelSection>
   );
+}
+
+/** An emptied box, or the word itself, hands the size back to be worked out. */
+function isAuto(text: string): boolean {
+  const trimmed = text.trim().toLowerCase();
+  return trimmed === '' || trimmed.startsWith('auto');
 }
 
 interface FrontRowsProps {
@@ -342,68 +346,119 @@ function FrontRows({ cabinet, units, onChange }: FrontRowsProps) {
   const rows = cabinet.openings;
   const heights = frontHeights(cabinet);
   const change = (index: number, row: Opening) => onChange(rows.map((other, at) => (at === index ? row : other)));
+  /** The row being pointed at or typed in, picked out in the drawing. */
+  const [active, setActive] = useState<number | null>(null);
 
   return (
-    <>
-      <ol className="front-rows">
-        {rows.map((row, index) => {
-          const computed = heights?.[index];
-          const auto = computed === undefined ? 'Auto' : formatLength(computed, units);
-          return (
-            <li key={`${cabinet.id} ${index}`} className="front-row">
-              <select
-                aria-label={`Row ${index + 1}`}
-                value={rowChoice(row)}
-                onChange={(event) => change(index, withChoice(row, event.target.value as RowChoice))}
+    <div className="fronts">
+      <FrontDrawing cabinet={cabinet} active={active} />
+      <div className="fronts-edit">
+        <ol className="front-rows" onPointerLeave={() => setActive(null)} onBlur={() => setActive(null)}>
+          {rows.map((row, index) => {
+            const computed = heights?.[index];
+            const auto = computed === undefined ? 'Auto' : formatLength(computed, units);
+            return (
+              <li
+                key={`${cabinet.id} ${index}`}
+                className="front-row"
+                onPointerEnter={() => setActive(index)}
+                onFocus={() => setActive(index)}
               >
-                {ROW_CHOICES.map(({ id, label }) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-              <CommitField
-                key={`${cabinet.id} ${index} ${rows.length}`}
-                label={`Row ${index + 1} height`}
-                value={row.height === null ? '' : formatLength(row.height, units)}
-                placeholder={auto}
-                onCommit={(text) => {
-                  const trimmed = text.trim().toLowerCase();
-                  if (trimmed === '' || trimmed.startsWith('auto')) {
-                    change(index, { ...row, height: null });
-                    return;
-                  }
-                  const length = parseLength(text, units.system);
-                  if (length !== null) change(index, { ...row, height: length });
-                }}
-              />
-              <button
-                type="button"
-                className="icon-button row-remove"
-                aria-label={`Remove row ${index + 1}`}
-                title="Remove row"
-                disabled={rows.length === 1}
-                onClick={() => onChange(rows.filter((_, at) => at !== index))}
-              >
-                ×
-              </button>
-            </li>
-          );
-        })}
-      </ol>
-      <div className="front-actions">
+                <select
+                  aria-label={`Row ${index + 1}`}
+                  value={rowChoice(row)}
+                  onChange={(event) => change(index, withChoice(row, event.target.value as RowChoice))}
+                >
+                  {ROW_CHOICES.map(({ id, label }) => (
+                    <option key={id} value={id}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+                <CommitField
+                  key={`${cabinet.id} ${index} ${rows.length}`}
+                  label={`Row ${index + 1} height`}
+                  value={row.height === null ? '' : formatLength(row.height, units)}
+                  placeholder={auto}
+                  onCommit={(text) => {
+                    if (isAuto(text)) {
+                      change(index, { ...row, height: null });
+                      return;
+                    }
+                    return commitLength(text, units, row.height, (height) => change(index, { ...row, height }), 'Won’t fit');
+                  }}
+                />
+                <button
+                  type="button"
+                  className="icon-button row-remove"
+                  aria-label={`Remove row ${index + 1}`}
+                  disabled={rows.length === 1}
+                  onClick={() => {
+                    setActive(null);
+                    onChange(rows.filter((_, at) => at !== index));
+                  }}
+                >
+                  <CloseIcon />
+                </button>
+              </li>
+            );
+          })}
+        </ol>
         <button
           type="button"
-          className="quiet-button"
+          className="quiet-button add-row"
           disabled={rows.length >= MOST_OPENINGS}
           onClick={() => onChange([{ kind: 'drawer', height: null, doors: 'auto' }, ...rows])}
         >
-          Add a drawer on top
+          <PlusIcon />
+          Drawer on top
         </button>
       </div>
-      <span className="inspector-note">
-        Rows run top to bottom. Leave a height empty to share what is left.
-      </span>
-    </>
+      <p className="panel-note">A height left empty shares what is left.</p>
+    </div>
+  );
+}
+
+const DRAWING_WIDTH = 76;
+const DRAWING_HEIGHT = 128;
+
+/** The front of the cabinet drawn to scale, the way it goes on a shop drawing, so the rows need no explaining. */
+function FrontDrawing({ cabinet, active }: { cabinet: Cabinet; active: number | null }) {
+  const scale = Math.min(DRAWING_WIDTH / toMm(cabinet.width), DRAWING_HEIGHT / toMm(cabinet.height));
+  const width = toMm(cabinet.width) * scale;
+  const height = toMm(cabinet.height) * scale;
+  const toeKick = toMm(cabinet.toeKick) * scale;
+  const gap = Math.max(1, (toMm(cabinet.build.reveal) * scale) / 2);
+  return (
+    <svg
+      className="front-drawing"
+      width={width + 2}
+      height={height + 2}
+      viewBox={`-1 -1 ${width + 2} ${height + 2}`}
+      role="img"
+      aria-label={`Front of ${cabinet.name}`}
+    >
+      <rect className="front-case" width={width} height={height - toeKick} />
+      {toeKick > 0 && <rect className="front-toe-kick" x={2} y={height - toeKick} width={width - 4} height={toeKick} />}
+      {frontRows(cabinet).map(({ opening, low, high }, index) => {
+        const y = height - toMm(high) * scale + gap / 2;
+        const rowHeight = (toMm(high) - toMm(low)) * scale - gap / 2;
+        const doors = opening.kind === 'doors' ? doorCount(opening, cabinet) : 1;
+        const each = (width - gap * (doors + 1)) / doors;
+        const middle = y + rowHeight / 2;
+        return (
+          <g key={index} className="front-panel" data-kind={opening.kind} data-active={index === active || undefined}>
+            {Array.from({ length: doors }, (_, door) => (
+              <rect key={door} x={gap + door * (each + gap)} y={y} width={each} height={rowHeight} />
+            ))}
+            {opening.kind === 'drawer' && <path d={`M${width / 2 - 7} ${middle}h14`} />}
+            {opening.kind === 'doors' && doors === 2 && (
+              <path d={`M${width / 2 - 4} ${y + Math.min(8, rowHeight / 4)}v8M${width / 2 + 4} ${y + Math.min(8, rowHeight / 4)}v8`} />
+            )}
+            {opening.kind === 'doors' && doors === 1 && <path d={`M${width - 6} ${y + Math.min(8, rowHeight / 4)}v8`} />}
+          </g>
+        );
+      })}
+    </svg>
   );
 }

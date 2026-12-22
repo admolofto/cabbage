@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   buildCutList,
   buildCutListByGroup,
@@ -16,10 +16,11 @@ import { resolveCutting, type CuttingSettings } from '../core/cutting';
 import type { CabbageDocument } from '../core/document';
 import type { Editor } from '../core/editor';
 import { formatLength, toMm, type UnitSettings } from '../core/units';
+import { CommitField } from './fields';
 import { CloseIcon } from './icons';
-import { CommitField } from './Inspector';
 import { downloadText } from './project-file';
 import { SheetLayouts } from './SheetLayouts';
+import { tip } from './Tooltips';
 
 function plural(count: number, one: string): string {
   return count === 1 ? `1 ${one}` : `${count} ${one}s`;
@@ -54,6 +55,9 @@ interface CutListPanelProps {
   selection: ReadonlySet<string>;
   highlighted: ReadonlySet<string>;
   units: UnitSettings;
+  /** How much of the height the cut list takes, from 0 to 1, while it shares the window with the 3D view. */
+  share: number;
+  onShareChange: (share: number) => void;
   /** True while the cut list fills the window and the 3D view is out of sight. */
   full: boolean;
   onToggleFull: () => void;
@@ -74,6 +78,8 @@ export function CutListPanel({
   selection,
   highlighted,
   units,
+  share,
+  onShareChange,
   full,
   onToggleFull,
   onClose,
@@ -110,6 +116,7 @@ export function CutListPanel({
   const renderGroup = (group: CutGroup) => (
     <table key={group.key} className="cutlist-table">
       <caption>
+        <i className="swatch" style={{ background: group.material.color }} />
         <strong>
           {group.material.name}, {formatLength(group.thickness, units)}
         </strong>
@@ -142,11 +149,12 @@ export function CutListPanel({
             key={part.key}
             data-selected={part.ownerIds.every((id) => selection.has(id)) || undefined}
             data-highlighted={isHighlighted(part) || undefined}
-            title={isHighlighted(part) ? 'Click again to let go' : 'Click to show in the model'}
             onClick={() => pickPart(part)}
           >
-            <td className="part-letter">{letters.get(part.key)}</td>
-            <td className="number">{part.quantity}</td>
+            <td className="part-letter">
+              <span className="letter-tag">{letters.get(part.key)}</span>
+            </td>
+            <td className="number part-quantity">{part.quantity}</td>
             <td className="part-name">
               <div className="part-cell">
                 {part.renamable ? (
@@ -154,7 +162,7 @@ export function CutListPanel({
                     <CommitField
                       label={`Name of ${partName(part)}`}
                       value={partName(part)}
-                      onCommit={(value) => editor.renameBoards(part.boardIds, value)}
+                      onCommit={(value) => void editor.renameBoards(part.boardIds, value)}
                     />
                     <span className="print-name">{partName(part)}</span>
                   </>
@@ -167,8 +175,8 @@ export function CutListPanel({
             </td>
             <td className="number">{formatLength(part.length, units)}</td>
             <td className="number">{formatLength(part.width, units)}</td>
-            <td>{group.material.grain ? 'Along length' : 'None'}</td>
-            <td>{describeBanding(part)}</td>
+            <td>{group.material.grain ? 'Along length' : <span className="none">None</span>}</td>
+            <td>{describeBanding(part) || <span className="none">None</span>}</td>
           </tr>
         ))}
       </tbody>
@@ -176,7 +184,8 @@ export function CutListPanel({
   );
 
   return (
-    <section className="cutlist" aria-label="Cut list">
+    <section className="cutlist" aria-label="Cut list" style={full ? undefined : { height: `${share * 100}%` }}>
+      {!full && <Splitter share={share} onChange={onShareChange} />}
       <header className="cutlist-header">
         <h2>Cut list</h2>
         <div className="segmented cutlist-views" role="group" aria-label="Show">
@@ -192,16 +201,16 @@ export function CutListPanel({
             <button
               type="button"
               aria-pressed={!byGroup}
-              title="Every part in the project together, by material"
               onClick={() => chooseByGroup(false)}
+              {...tip('All together', { note: 'Every part in the project in one list, by material.' })}
             >
               All together
             </button>
             <button
               type="button"
               aria-pressed={byGroup}
-              title="A list for each group and cabinet in the object tree"
               onClick={() => chooseByGroup(true)}
+              {...tip('By group', { note: 'A list for each group and cabinet in the object tree.' })}
             >
               By group
             </button>
@@ -239,19 +248,29 @@ export function CutListPanel({
             type="button"
             className="quiet-button"
             aria-pressed={full}
-            title={full ? 'Shrink to half, with the model above' : 'Fill the window with the cut list'}
             onClick={onToggleFull}
+            {...tip(full ? 'Show the model above' : 'Fill the window with the cut list')}
           >
             {full ? 'Half screen' : 'Full screen'}
           </button>
-          <button type="button" className="icon-button" aria-label="Close cut list" onClick={onClose}>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Close cut list"
+            onClick={onClose}
+            {...tip('Close', { keys: 'L' })}
+          >
             <CloseIcon />
           </button>
         </div>
       </header>
 
       <div className="cutlist-body">
-        {pieces === 0 && <p className="cutlist-empty">Draw a board and it shows up here.</p>}
+        {pieces === 0 && (
+          <p className="cutlist-empty">
+            Nothing to cut yet. Place a cabinet or draw a board, and its parts are listed here as you work.
+          </p>
+        )}
         {pieces > 0 && view === 'sheets' && (
           <SheetLayouts
             editor={editor}
@@ -275,5 +294,48 @@ export function CutListPanel({
           ))}
       </div>
     </section>
+  );
+}
+
+interface SplitterProps {
+  share: number;
+  onChange: (share: number) => void;
+}
+
+/** The bar between the 3D view and the cut list. Drag it, or use the arrow keys, to give either one more room. */
+function Splitter({ share, onChange }: SplitterProps) {
+  const dragging = useRef(false);
+  return (
+    <div
+      className="splitter"
+      role="separator"
+      aria-label="Cut list height"
+      aria-orientation="horizontal"
+      aria-valuemin={20}
+      aria-valuemax={80}
+      aria-valuenow={Math.round(share * 100)}
+      tabIndex={0}
+      onPointerDown={(event) => {
+        dragging.current = true;
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={(event) => {
+        const stage = event.currentTarget.closest('.stage');
+        if (!dragging.current || !stage) return;
+        const { bottom, height } = stage.getBoundingClientRect();
+        onChange((bottom - event.clientY) / height);
+      }}
+      onLostPointerCapture={() => {
+        dragging.current = false;
+      }}
+      onDoubleClick={() => onChange(0.5)}
+      onKeyDown={(event) => {
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+        // Kept from the tools, which use the arrows to lock a direction.
+        event.preventDefault();
+        event.stopPropagation();
+        onChange(share + (event.key === 'ArrowUp' ? 0.05 : -0.05));
+      }}
+    />
   );
 }
