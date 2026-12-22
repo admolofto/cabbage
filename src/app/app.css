@@ -1057,11 +1057,6 @@ kbd {
   color: var(--ink);
 }
 
-.inspector-size {
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-}
-
 .front-rows {
   display: flex;
   flex-direction: column;
