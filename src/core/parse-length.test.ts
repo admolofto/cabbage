@@ -39,6 +39,16 @@ describe('parseLength', () => {
     expect(parseLength('+12', 'imperial')).toBe(inchFraction(12));
   });
 
+  it('adds with or without spaces around the plus', () => {
+    const sum = inchFraction(30, 1, 2);
+    expect(parseLength('30 + 1/2', 'imperial')).toBe(sum);
+    expect(parseLength('30+1/2', 'imperial')).toBe(sum);
+    expect(parseLength('30 +1/2', 'imperial')).toBe(sum);
+    expect(parseLength('30-1/2', 'imperial')).toBe(sum);
+    expect(parseLength('30 - 1/2', 'imperial')).toBe(inchFraction(29, 1, 2));
+    expect(parseLength('30+', 'imperial')).toBeNull();
+  });
+
   it('refuses anything that is not a measurement', () => {
     for (const text of ['', '  ', 'abc', '1/0', '1//2', '12 13', '3 mm mm', '--4', '1.2.3']) {
       expect(parseLength(text, 'imperial'), text).toBeNull();

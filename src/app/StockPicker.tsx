@@ -39,12 +39,12 @@ export function StockPicker({ editor, stock, materials, units, cabinetKind }: St
     setRefused(false);
   };
 
-  const heading = cabinetKind === null ? 'New boards' : 'New cabinets';
+  const heading = cabinetKind === null ? 'New board' : 'New cabinet';
 
   return (
     <div className="stockbar">
       <div className="stock-row" role="group" aria-label={heading}>
-        <span className="readout-label">{heading}</span>
+        <span className="stock-heading">{heading}</span>
         {cabinetKind !== null && (
           <div className="segmented" role="group" aria-label="Kind of cabinet">
             {CABINET_KINDS.map((kind) => (

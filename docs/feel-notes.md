@@ -26,6 +26,45 @@ an earlier fix. Where a note can be checked by a test, the test is named.
 - **Views are in perspective for now.** Front, Right, and Top are not yet flat,
   parallel views. A parallel projection option is a candidate for later.
 
+## Look and layout
+
+Reworked in December 2026, when Adam asked for the interface to be polished.
+Colors and sizes are at the top of `src/app/app.css`.
+
+- **A color means one thing everywhere.** Green is Cabbage itself and whatever
+  tool or option is on. Tape yellow is a measurement. Blue is what is selected
+  or being typed in. Orange is a part picked out from the cut list. Purple is a
+  guide. The grounds are cool and quiet, so the wood is the warmest thing on
+  screen.
+- **The tape measure is the one flourish.** Measuring with Board, Pull, Move,
+  or Tape shows a stretch of tape around the length, printed the way a real one
+  is, with whole feet in red. The close-up of a cut shows the same tape at its
+  reading. Tested in `tape.test.ts`.
+- **Fractions stay full size.** The typeface can draw a small stacked 1/2, but
+  it shrinks the 34 in 34 1/2" along with it. A size that can be misread is
+  worse than one that looks plain.
+- **Controls show up when they apply.** The stock picker is there while Board
+  or Cabinet is active, Fronts once there is a cabinet, Group and Ungroup when
+  something can be grouped, and the measurement box when there is something to
+  measure or type.
+- **A size that is turned down says why.** The box shakes, says what is wrong
+  for a moment, and goes back to what is there.
+- **Help waits to be asked.** It no longer opens on the first visit. It docks
+  beside the view with the active tool's section open, so it can be read while
+  trying things. An empty project offers the ways to start instead.
+- **The cut list is as tall as you drag it.** Its top edge is a handle, and the
+  height is remembered. Double-click puts it back.
+- **The map stays put while the cuts scroll.** On a wide screen, a sheet's map
+  stays in sight beside its list of cuts.
+- **Measurements win over snap labels.** When the two would overlap, the snap
+  label moves to another side of the point. Tested in `label-side.test.ts`.
+- **Shadows are only for depth.** One soft sun shows what stands on the floor
+  and what hangs above it. Shadows are redrawn only when boards change, so they
+  cost nothing while orbiting.
+- **Small screens keep the tools.** When the view is short, the tool rail folds
+  to icons. On a tablet held upright, Objects and Help lie over the view and
+  start closed.
+
 ## Drawing boards (milestone 2)
 
 - **A board is an edge, then a sweep.** Click a start point and draw the first
@@ -80,8 +119,10 @@ Tested in `edit-tools.test.ts` unless a note says otherwise.
   step without adding an undo step. Arrow keys lock an axis: Right for X, Left
   for Y, Up for Z, Down for free. Shift holds the axis the cursor is already on.
 - **Typed sums work.** `36 - 3/4 * 2` gives the space between two 3/4" sides.
-  Plus and minus need a space on each side, so `-3` and `1-1/2` keep their
-  usual meaning. Tested in `transform.test.ts`.
+  A minus needs a space on each side, so `-3` and `1-1/2` keep their usual
+  meaning. A plus does not: `30+1/2` can only be a sum. What a sum comes to is
+  shown beside it before Enter. Tested in `transform.test.ts` and
+  `parse-length.test.ts`.
 - **Text that was turned down is replaced, not added to.** After the box turns
   red, the next number typed starts over. Backspace still edits what is there.
 - **Pull works on the face under the cursor.** No selecting first. A typed
@@ -127,7 +168,8 @@ Tested in `edit-tools.test.ts` unless a note says otherwise.
   materials short and lets a board be pulled thicker without changing what it
   is made of.
 - **New boards take the stock shown at the top left.** The material and the
-  starting thickness are picked there, and remembered between visits.
+  starting thickness are picked there while Board or Cabinet is active, and
+  remembered between visits.
   Switching units swaps the thickness for its usual partner, so 3/4" becomes
   18 mm.
 - **A board is thick along its thinnest side.** A side drawn as a 3/4" by 12"
@@ -223,7 +265,7 @@ Tested in `edit-tools.test.ts` unless a note says otherwise.
   when the model has changes that are not in a file. An empty model has nothing
   to lose and is never asked about.
 - **The browser still keeps a copy.** The model is kept in the browser's own
-  storage as before, so closing the tab loses nothing. The dot beside the name
+  storage as before, so closing the tab loses nothing. "Edited" beside the name
   means the file on disk is behind.
 - **Older saves open.** A model from before materials opens with every board
   in plywood.
@@ -289,8 +331,8 @@ Tested in `edit-tools.test.ts` unless a note says otherwise.
 - Should wall cabinets hang at 54", and should that height be typed with the
   size?
 - When a cabinet gets wider, should the ones beside it move over?
-- Is a mixed selection of boards and cabinets worth a panel of its own? It has
-  none now.
+- Is a mixed selection of boards and cabinets worth more than Group and
+  Delete?
 - Are a 1/8" reveal, full overlay fronts, and 1/2" drawer boxes with 1/4"
   bottoms nailed underneath how you build? Drawer boxes are an inch shorter
   than the space behind their front and 1/2" narrower each side for

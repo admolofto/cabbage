@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Vector3, WebGLRenderer } from 'three';
+import { PCFShadowMap, PerspectiveCamera, Vector3, WebGLRenderer } from 'three';
 import type { Box } from '../core/board';
 import { modelBoards } from '../core/document';
 import type { Editor } from '../core/editor';
@@ -93,6 +93,10 @@ export class ViewportEngine {
     const renderer = new WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setClearColor(0x000000, 0);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = PCFShadowMap;
+    // Shadows are drawn again only when the model changes. See ViewportScene.updateShadows.
+    renderer.shadowMap.autoUpdate = false;
     this.renderer = renderer;
     this.canvas = renderer.domElement;
     this.canvas.className = 'viewport-canvas';
@@ -132,7 +136,10 @@ export class ViewportEngine {
     canvas.addEventListener('pointercancel', this.onPointerCancel);
     canvas.addEventListener('pointerleave', this.onPointerLeave);
 
-    this.resizeObserver = new ResizeObserver(this.resize);
+    this.resizeObserver = new ResizeObserver(() => {
+      this.resize();
+      this.renderNow();
+    });
     this.resizeObserver.observe(container);
     this.resize();
 
@@ -185,6 +192,12 @@ export class ViewportEngine {
     this.frame ??= requestAnimationFrame(this.render);
   };
 
+  /** Draws without waiting for the next frame. A new size wipes the canvas, and one empty frame shows as a flicker. */
+  private renderNow(): void {
+    if (this.frame !== null) cancelAnimationFrame(this.frame);
+    this.render();
+  }
+
   private readonly render = (): void => {
     this.frame = null;
     if (this.height === 0) return;
@@ -219,6 +232,7 @@ export class ViewportEngine {
       this.callbacks.onGridChange(steps.minor);
     }
 
+    if (scene.updateShadows()) this.renderer.shadowMap.needsUpdate = true;
     this.renderer.render(scene.scene, camera);
     this.overlay.update(
       { preview, guides: state.document.guides, selection: state.selection, hovered: state.hovered },

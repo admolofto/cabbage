@@ -2,7 +2,7 @@ import type { Guide } from '../core/document';
 import { withAxis, type Axis, type Vec3L } from '../core/vec';
 import type { ToolPreview } from '../tools/tool';
 import type { ScreenPoint } from './clip';
-
+import { clearSide, type Box, type Size } from './label-side';
 
 /** How the overlay turns model points into screen points. */
 export interface Projection {
@@ -38,6 +38,17 @@ function place(node: HTMLElement, at: ScreenPoint | null): boolean {
   return at !== null;
 }
 
+/** Changes what a label says, and gives its size. It is measured only when the words change, because measuring is slow. */
+function write(node: HTMLElement, text: string, sizes: WeakMap<HTMLElement, Size>): Size {
+  let size = sizes.get(node);
+  if (!size || node.textContent !== text) {
+    node.textContent = text;
+    size = { width: node.offsetWidth, height: node.offsetHeight };
+    sizes.set(node, size);
+  }
+  return size;
+}
+
 /** The two far ends of a guide. */
 function guideEnds(axis: Axis, through: Vec3L, reach: number): [Vec3L, Vec3L] {
   return [withAxis(through, axis, -reach * NM_PER_MM), withAxis(through, axis, reach * NM_PER_MM)];
@@ -58,6 +69,7 @@ export class ViewportOverlay {
   private readonly markerLabel: HTMLSpanElement;
   private readonly rect: HTMLDivElement;
   private readonly dimensions: HTMLDivElement[] = [];
+  private readonly labelSizes = new WeakMap<HTMLElement, Size>();
 
   constructor(container: HTMLElement) {
     this.root = document.createElement('div');
@@ -116,7 +128,6 @@ export class ViewportOverlay {
     if (place(this.marker, at) && marker) {
       this.marker.dataset.kind = marker.kind;
       this.marker.toggleAttribute('data-aligned', marker.source !== null);
-      this.markerLabel.textContent = marker.label;
     }
     const from = at && marker?.source ? project.point(marker.source) : null;
     place(this.source, from);
@@ -134,14 +145,22 @@ export class ViewportOverlay {
       this.rect.style.height = `${Math.abs(rect.y1 - rect.y0)}px`;
     }
 
+    const measurements: Box[] = [];
     this.dimensions.forEach((label, index) => {
       const dimension = preview.dimensions[index];
       const a = dimension ? project.point(dimension.from) : null;
       const b = dimension ? project.point(dimension.to) : null;
-      if (place(label, a && b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : null) && dimension) {
-        label.textContent = dimension.text;
-      }
+      const middle = a && b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : null;
+      if (!place(label, middle) || !middle || !dimension) return;
+      const size = write(label, dimension.text, this.labelSizes);
+      measurements.push({ x: middle.x - size.width / 2, y: middle.y - size.height / 2, ...size });
     });
+    // The snap label steps aside for the measurements, which matter more.
+    if (at && marker) {
+      const size = write(this.markerLabel, marker.label, this.labelSizes);
+      const view = { width: this.root.clientWidth, height: this.root.clientHeight };
+      this.marker.dataset.side = clearSide(at, size, measurements, view);
+    }
   }
 
   dispose(): void {

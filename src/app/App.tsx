@@ -1,71 +1,40 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { boardDimensions } from '../core/board';
 import { usualSize } from '../core/cabinet';
+import { modelBoards } from '../core/document';
 import type { Editor, EditorState, ToolId } from '../core/editor';
 import { panelItems, withDescendants } from '../core/groups';
-import {
-  IMPERIAL_PRECISIONS,
-  METRIC_PRECISIONS,
-  describeImperialPrecision,
-  describeMetricPrecision,
-  formatLength,
-  formatLengthParts,
-  type ImperialPrecision,
-  type Length,
-  type MetricPrecision,
-  type UnitSettings,
-} from '../core/units';
+import { formatLength, formatLengthParts, type Length } from '../core/units';
 import type { ToolManager } from '../tools/tool-manager';
 import { CabinetPanel } from './CabinetPanel';
 import { CutListPanel } from './CutListPanel';
 import type { ViewName } from '../viewport/camera-math';
 import type { FloorPoint } from '../viewport/engine';
 import { Viewport, type ViewportHandle } from '../viewport/Viewport';
-import { Inspector } from './Inspector';
+import { HelpPanel } from './HelpPanel';
+import { Inspector, MixedPanel } from './Inspector';
+import { MeasureTape } from './MeasureTape';
 import { ObjectTree } from './ObjectTree';
 import { ProjectBar, ReplaceDialog, useProject } from './ProjectBar';
 import { StockPicker } from './StockPicker';
-import {
-  BoardIcon,
-  CabinetIcon,
-  CloseIcon,
-  FitIcon,
-  HelpIcon,
-  LogoMark,
-  MoveIcon,
-  OrbitIcon,
-  PanIcon,
-  PullIcon,
-  RedoIcon,
-  RotateIcon,
-  SelectIcon,
-  TapeIcon,
-  UndoIcon,
-} from './icons';
+import { TooltipLayer, tip } from './Tooltips';
+import { UnitsMenu } from './UnitsMenu';
+import { WelcomeCard } from './WelcomeCard';
+import { FitIcon, FrontsIcon, HelpIcon, LogoMark, RedoIcon, UndoIcon } from './icons';
+import { TOOL_GROUPS, TOOL_LABELS } from './tool-list';
 
-const HELP_SEEN_KEY = 'cabbage.help-seen';
-/** Holds "no" while the object tree is closed. It starts open. */
+/** Holds "no" while the object tree is closed. It starts open, except where it would cover most of the view. */
 const TREE_OPEN_KEY = 'cabbage.tree-open';
-/** Changes when the controls change enough that the card is worth showing once more. */
-const HELP_VERSION = 'cabinets';
+/** How much of the window's height the cut list takes, from 0 to 1. */
+const CUT_LIST_SHARE_KEY = 'cabbage.cutlist.share';
+/** The same width at which the stylesheet lets the object tree cover the view instead of sitting beside it. */
+const NARROW = '(max-width: 860px)';
 
-const VIEWS: readonly { view: ViewName; label: string }[] = [
-  { view: 'front', label: 'Front' },
-  { view: 'right', label: 'Right' },
-  { view: 'top', label: 'Top' },
-  { view: 'home', label: 'Home' },
-];
-
-const TOOLS: readonly { id: ToolId; label: string; key: string; Icon: () => React.JSX.Element }[] = [
-  { id: 'select', label: 'Select', key: 'Space', Icon: SelectIcon },
-  { id: 'board', label: 'Board', key: 'B', Icon: BoardIcon },
-  { id: 'cabinet', label: 'Cabinet', key: 'C', Icon: CabinetIcon },
-  { id: 'pull', label: 'Pull', key: 'P', Icon: PullIcon },
-  { id: 'move', label: 'Move', key: 'M', Icon: MoveIcon },
-  { id: 'rotate', label: 'Rotate', key: 'R', Icon: RotateIcon },
-  { id: 'tape', label: 'Tape', key: 'T', Icon: TapeIcon },
-  { id: 'orbit', label: 'Orbit', key: 'O', Icon: OrbitIcon },
-  { id: 'pan', label: 'Pan', key: 'H', Icon: PanIcon },
+const VIEWS: readonly { view: ViewName; label: string; note: string }[] = [
+  { view: 'home', label: 'Home', note: 'From the front and a little to the right' },
+  { view: 'front', label: 'Front', note: 'Straight at the front' },
+  { view: 'right', label: 'Right', note: 'From the right side' },
+  { view: 'top', label: 'Top', note: 'Looking down' },
 ];
 
 const NAVIGATION_HINTS: Partial<Record<ToolId, string>> = {
@@ -73,7 +42,7 @@ const NAVIGATION_HINTS: Partial<Record<ToolId, string>> = {
   pan: 'Drag to pan. Scroll to zoom toward the cursor.',
 };
 
-/** Tools that measure nothing themselves, so the measurement box describes the selection instead. */
+/** Tools that measure nothing themselves, so the status bar gives the size of the selection instead. */
 const SELECTION_TOOLS: ReadonlySet<ToolId> = new Set(['select', 'orbit', 'pan']);
 
 function readFlag(key: string): string | null {
@@ -92,12 +61,9 @@ function writeFlag(key: string, value: string): void {
   }
 }
 
-function helpSeenBefore(): boolean {
-  try {
-    return window.localStorage.getItem(HELP_SEEN_KEY) === HELP_VERSION;
-  } catch {
-    return false;
-  }
+function readCutListShare(): number {
+  const share = Number(readFlag(CUT_LIST_SHARE_KEY));
+  return share >= 0.2 && share <= 0.8 ? share : 0.5;
 }
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -108,31 +74,24 @@ function isTypingTarget(target: EventTarget | null): boolean {
   );
 }
 
-/** What the measurement box shows: the active tool's own reading, or the size of the selection. */
-function measurementFor(state: EditorState): { label: string; value: string } {
-  if (!SELECTION_TOOLS.has(state.tool)) return state.measurement;
-  const { selection, document, units } = state;
-  if (selection.size === 1) {
-    const board = document.boards.find((candidate) => selection.has(candidate.id));
-    if (board) {
-      const { length, width, thickness } = boardDimensions(board);
-      const sizes = [length, width, thickness].map((size) => formatLength(size, units));
-      return { label: board.name, value: sizes.join(' x ') };
-    }
-    const cabinet = document.cabinets.find((candidate) => selection.has(candidate.id));
-    if (cabinet) {
-      const sizes = [cabinet.width, cabinet.height, cabinet.depth].map((size) => formatLength(size, units));
-      return { label: cabinet.name, value: sizes.join(' x ') };
-    }
-    const group = document.groups.find((candidate) => selection.has(candidate.id));
-    if (group) {
-      const inside = withDescendants(document, [group.id]).size - 1;
-      return { label: group.name, value: inside === 1 ? '1 item inside' : `${inside} items inside` };
-    }
+/** The selection in a few words for the status bar: its name and its size, or how many things it is. */
+function describeSelection({ selection, document, units }: EditorState): { name: string; size: string } | null {
+  if (selection.size === 0) return null;
+  if (selection.size > 1) return { name: 'Selected', size: `${selection.size} items` };
+  const sizes = (lengths: Length[]) => lengths.map((length) => formatLength(length, units)).join(' × ');
+  const board = document.boards.find((candidate) => selection.has(candidate.id));
+  if (board) {
+    const { length, width, thickness } = boardDimensions(board);
+    return { name: board.name, size: sizes([length, width, thickness]) };
   }
-  if (selection.size > 1) return { label: 'Selected', value: `${selection.size} items` };
-  if (selection.size === 1) return { label: 'Selected', value: 'Guide' };
-  return { label: 'Measurement', value: '' };
+  const cabinet = document.cabinets.find((candidate) => selection.has(candidate.id));
+  if (cabinet) return { name: cabinet.name, size: sizes([cabinet.width, cabinet.height, cabinet.depth]) };
+  const group = document.groups.find((candidate) => selection.has(candidate.id));
+  if (group) {
+    const inside = withDescendants(document, [group.id]).size - 1;
+    return { name: group.name, size: inside === 1 ? '1 item inside' : `${inside} items inside` };
+  }
+  return { name: 'Selected', size: 'Guide' };
 }
 
 interface AppProps {
@@ -144,11 +103,14 @@ export function App({ editor, tools }: AppProps) {
   const state = useSyncExternalStore(editor.subscribe, editor.getState);
   const [floorPoint, setFloorPoint] = useState<FloorPoint | null>(null);
   const [gridMinor, setGridMinor] = useState<Length | null>(null);
-  const [helpOpen, setHelpOpen] = useState(() => !helpSeenBefore());
+  const [helpOpen, setHelpOpen] = useState(false);
   const [cutListOpen, setCutListOpen] = useState(false);
-  const [treeOpen, setTreeOpen] = useState(() => readFlag(TREE_OPEN_KEY) !== 'no');
+  const [treeOpen, setTreeOpen] = useState(
+    () => readFlag(TREE_OPEN_KEY) !== 'no' && !window.matchMedia(NARROW).matches,
+  );
   /** The cut list fills the window, or shares it with the 3D view so picked parts can be seen. */
   const [cutListFull, setCutListFull] = useState(false);
+  const [cutListShare, setCutListShare] = useState(readCutListShare);
   const viewportRef = useRef<ViewportHandle>(null);
   const { units, tool, document: model, selection } = state;
 
@@ -172,13 +134,10 @@ export function App({ editor, tools }: AppProps) {
     });
   }, []);
 
-  const closeHelp = useCallback(() => {
-    setHelpOpen(false);
-    try {
-      window.localStorage.setItem(HELP_SEEN_KEY, HELP_VERSION);
-    } catch {
-      // Storage can be unavailable. The card simply shows again next visit.
-    }
+  const changeCutListShare = useCallback((share: number) => {
+    const kept = Math.min(0.8, Math.max(0.2, share));
+    setCutListShare(kept);
+    writeFlag(CUT_LIST_SHARE_KEY, kept.toFixed(3));
   }, []);
 
   const addSampleCabinet = useCallback(() => {
@@ -228,7 +187,7 @@ export function App({ editor, tools }: AppProps) {
           editor.setShowFronts(!editor.getState().showFronts);
           used = true;
         } else if (event.key === 'Escape') {
-          closeHelp();
+          setHelpOpen(false);
           used = true;
         }
       }
@@ -247,7 +206,12 @@ export function App({ editor, tools }: AppProps) {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('click', onClick);
     };
-  }, [editor, tools, closeHelp, project, toggleTree]);
+  }, [editor, tools, project, toggleTree]);
+
+  const partCount = modelBoards(model).length;
+  const empty = partCount === 0;
+  const selectionTool = SELECTION_TOOLS.has(tool);
+  const selected = selectionTool ? describeSelection(state) : null;
 
   return (
     <div
@@ -256,74 +220,66 @@ export function App({ editor, tools }: AppProps) {
       data-cutlist-full={(cutListOpen && cutListFull) || undefined}
     >
       <header className="topbar">
-        <div className="topbar-start">
-          <div className="brand">
-            <LogoMark />
-            <span className="brand-name">Cabbage</span>
-            <span className="chip">Milestone 6 preview</span>
-          </div>
-          <ProjectBar editor={editor} state={state} project={project} />
+        <div className="brand">
+          <LogoMark />
+          <span className="brand-name">Cabbage</span>
         </div>
-        <div className="topbar-controls">
-          <div className="history-controls">
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Undo"
-              title={state.undoLabel ? `Undo ${state.undoLabel.toLowerCase()} (Ctrl+Z)` : 'Nothing to undo'}
-              disabled={!state.canUndo}
-              onClick={() => editor.undo()}
-            >
-              <UndoIcon />
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Redo"
-              title={state.redoLabel ? `Redo ${state.redoLabel.toLowerCase()} (Ctrl+Shift+Z)` : 'Nothing to redo'}
-              disabled={!state.canRedo}
-              onClick={() => editor.redo()}
-            >
-              <RedoIcon />
-            </button>
-          </div>
-          <UnitControls units={units} onChange={(change) => editor.setUnits(change)} />
+        <ProjectBar editor={editor} state={state} project={project} />
+        <div className="history-controls">
           <button
             type="button"
-            className="toggle-button"
+            className="icon-button"
+            aria-label="Undo"
+            disabled={!state.canUndo}
+            onClick={() => editor.undo()}
+            {...tip(state.undoLabel ? `Undo ${state.undoLabel.toLowerCase()}` : 'Nothing to undo', { keys: 'Ctrl Z' })}
+          >
+            <UndoIcon />
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Redo"
+            disabled={!state.canRedo}
+            onClick={() => editor.redo()}
+            {...tip(state.redoLabel ? `Redo ${state.redoLabel.toLowerCase()}` : 'Nothing to redo', {
+              keys: 'Ctrl Shift Z',
+            })}
+          >
+            <RedoIcon />
+          </button>
+        </div>
+
+        <div className="topbar-end">
+          <UnitsMenu units={units} onChange={(change) => editor.setUnits(change)} />
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Help"
+            aria-pressed={helpOpen}
+            onClick={() => setHelpOpen(!helpOpen)}
+            {...tip('Help', { keys: '?' })}
+          >
+            <HelpIcon />
+          </button>
+          <button
+            type="button"
+            className="bar-button"
             aria-pressed={treeOpen}
-            title="Objects: every board, cabinet, and group (N)"
             onClick={toggleTree}
+            {...tip('Objects', { keys: 'N', note: 'Every board, cabinet, and group in the model.' })}
           >
             Objects
           </button>
           <button
             type="button"
-            className="toggle-button"
-            aria-pressed={state.showFronts}
-            title={state.showFronts ? 'Hide doors and drawer fronts to see inside (D)' : 'Show doors and drawer fronts (D)'}
-            onClick={() => editor.setShowFronts(!state.showFronts)}
-          >
-            Fronts
-          </button>
-          <button
-            type="button"
-            className="toggle-button"
+            className="bar-button cutlist-button"
             aria-pressed={cutListOpen}
-            title="Cut list (L)"
-            onClick={() => setCutListOpen((open) => !open)}
+            onClick={() => setCutListOpen(!cutListOpen)}
+            {...tip('Cut list', { keys: 'L', note: 'Every part to cut, and how to cut the sheets.' })}
           >
             Cut list
-          </button>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Show controls"
-            aria-pressed={helpOpen}
-            title="Controls (?)"
-            onClick={() => (helpOpen ? closeHelp() : setHelpOpen(true))}
-          >
-            <HelpIcon />
+            {!empty && <span className="part-count">{partCount}</span>}
           </button>
         </div>
       </header>
@@ -351,75 +307,95 @@ export function App({ editor, tools }: AppProps) {
             />
 
             <nav className="toolrail" aria-label="Tools">
-              {TOOLS.map(({ id, label, key, Icon }) => (
-                <button
-                  key={id}
-                  type="button"
-                  className="tool-button"
-                  aria-label={label}
-                  aria-pressed={tool === id}
-                  title={`${label} (${key})`}
-                  data-divided={id === 'orbit' || undefined}
-                  onClick={() => editor.setTool(id)}
-                >
-                  <Icon />
-                </button>
+              {TOOL_GROUPS.map((group) => (
+                <div key={group[0]!.id} className="tool-group">
+                  {group.map(({ id, label, key, note, Icon }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className="tool-button"
+                      aria-label={label}
+                      aria-pressed={tool === id}
+                      onClick={() => editor.setTool(id)}
+                      {...tip(label, { keys: key, note, side: 'right' })}
+                    >
+                      <Icon />
+                      <span className="tool-label">{label}</span>
+                    </button>
+                  ))}
+                </div>
               ))}
+            </nav>
+
+            <div className="viewbar" role="group" aria-label="View">
               <button
                 type="button"
-                className="tool-button"
-                aria-label="Fit model in view"
-                title="Fit model in view (F)"
-                data-divided
+                className="icon-button"
+                aria-label="Fit the model in view"
                 onClick={() => viewportRef.current?.fit()}
+                {...tip('Fit', { keys: 'F', note: 'Bring the whole model into view.' })}
               >
                 <FitIcon />
               </button>
-            </nav>
-
-            <div className="viewbar" role="group" aria-label="Standard views">
-              {VIEWS.map(({ view, label }) => (
+              {VIEWS.map(({ view, label, note }) => (
                 <button
                   key={view}
                   type="button"
                   className="view-button"
-                  title={`${label} view`}
                   onClick={() => viewportRef.current?.showView(view)}
+                  {...tip(`${label} view`, { note })}
                 >
                   {label}
                 </button>
               ))}
+              {model.cabinets.length > 0 && (
+                <button
+                  type="button"
+                  className="view-button fronts-button"
+                  aria-label="Show doors and drawer fronts"
+                  aria-pressed={state.showFronts}
+                  onClick={() => editor.setShowFronts(!state.showFronts)}
+                  {...tip(state.showFronts ? 'Hide the fronts' : 'Show the fronts', {
+                    keys: 'D',
+                    note: 'Doors and drawer fronts. They stay in the cut list either way.',
+                  })}
+                >
+                  <FrontsIcon open={!state.showFronts} />
+                  Fronts
+                </button>
+              )}
             </div>
 
-            {model.boards.length === 0 && model.cabinets.length === 0 && !helpOpen && SELECTION_TOOLS.has(tool) && (
-              <div className="empty-card">
-                <p>
-                  <strong>Nothing here yet.</strong> Press <kbd>C</kbd> and click to place a cabinet, or{' '}
-                  <kbd>B</kbd> and click two corners on the floor to draw a board.
-                </p>
-                <button type="button" className="text-button" onClick={addSampleCabinet}>
-                  Add a base cabinet
-                </button>
-              </div>
+            {(tool === 'board' || tool === 'cabinet') && (
+              <StockPicker
+                editor={editor}
+                stock={state.stock}
+                materials={model.materials}
+                units={units}
+                cabinetKind={tool === 'cabinet' ? state.cabinetKind : null}
+              />
             )}
 
-            <StockPicker
-              editor={editor}
-              stock={state.stock}
-              materials={model.materials}
-              units={units}
-              cabinetKind={tool === 'cabinet' ? state.cabinetKind : null}
-            />
+            {empty && selectionTool && (
+              <WelcomeCard
+                onPlaceCabinet={() => editor.setTool('cabinet')}
+                onDrawBoard={() => editor.setTool('board')}
+                onOpen={() => project.request('open')}
+                onAddSample={addSampleCabinet}
+              />
+            )}
 
-            {/* One kind of thing at a time gets a panel. A mixed selection can still be moved, turned, and deleted. */}
-            {selectedBoards.length > 0 && selectedCabinets.length === 0 && !helpOpen && (
+            {selectedBoards.length > 0 && selectedCabinets.length === 0 && (
               <Inspector editor={editor} boards={selectedBoards} materials={model.materials} units={units} />
             )}
-            {selectedCabinets.length > 0 && selectedBoards.length === 0 && !helpOpen && (
+            {selectedCabinets.length > 0 && selectedBoards.length === 0 && (
               <CabinetPanel editor={editor} cabinets={selectedCabinets} materials={model.materials} units={units} />
             )}
+            {selectedCabinets.length > 0 && selectedBoards.length > 0 && (
+              <MixedPanel editor={editor} boards={selectedBoards} cabinets={selectedCabinets} />
+            )}
 
-            {helpOpen && <HelpCard onClose={closeHelp} onAddSample={addSampleCabinet} />}
+            {!selectionTool && <MeasureTape state={state} editor={editor} tools={tools} />}
 
             {project.notice && (
               <p className="notice" role="status">
@@ -427,6 +403,7 @@ export function App({ editor, tools }: AppProps) {
               </p>
             )}
           </div>
+          {helpOpen && <HelpPanel tool={tool} onClose={() => setHelpOpen(false)} />}
         </div>
 
         {cutListOpen && (
@@ -436,6 +413,8 @@ export function App({ editor, tools }: AppProps) {
             selection={selection}
             highlighted={state.highlighted}
             units={units}
+            share={cutListShare}
+            onShareChange={changeCutListShare}
             full={cutListFull}
             onToggleFull={() => setCutListFull((full) => !full)}
             onClose={() => setCutListOpen(false)}
@@ -448,277 +427,33 @@ export function App({ editor, tools }: AppProps) {
       )}
 
       <footer className="statusbar">
-        <span className="status-hint">{NAVIGATION_HINTS[tool] ?? state.hint}</span>
+        <span className="status-hint">
+          <strong>{TOOL_LABELS[tool]}</strong>
+          {NAVIGATION_HINTS[tool] ?? state.hint}
+        </span>
         <span className="status-readouts">
-          <MeasurementBox state={state} editor={editor} tools={tools} />
+          {selected && (
+            <span className="readout readout-selection">
+              <span className="readout-label">{selected.name}</span>
+              {selected.size}
+            </span>
+          )}
           {floorPoint && (
-            <span className="readout readout-floor" title="Where the cursor meets the floor">
+            <span className="readout readout-floor" {...tip('Where the cursor meets the floor', { side: 'top' })}>
               <span className="readout-label">Floor</span>
-              <span className="axis-x">X</span> {formatLengthParts(floorPoint.x, units).text}
-              <span className="axis-y">Y</span> {formatLengthParts(floorPoint.y, units).text}
+              <b data-axis="X">X</b> {formatLengthParts(floorPoint.x, units).text}
+              <b data-axis="Y">Y</b> {formatLengthParts(floorPoint.y, units).text}
             </span>
           )}
           {gridMinor !== null && (
-            <span className="readout readout-grid" title="Spacing of the fine grid lines">
+            <span className="readout readout-grid" {...tip('Spacing of the fine grid lines', { side: 'top' })}>
               <span className="readout-label">Grid</span>
               {formatLength(gridMinor, units)}
             </span>
           )}
         </span>
       </footer>
+      <TooltipLayer />
     </div>
-  );
-}
-
-interface MeasurementBoxProps {
-  state: EditorState;
-  editor: Editor;
-  tools: ToolManager;
-}
-
-/**
- * Shows what the active tool is measuring. Typing anywhere on the page fills
- * it, and it also works as an ordinary text box for a tablet's keyboard.
- */
-function MeasurementBox({ state, editor, tools }: MeasurementBoxProps) {
-  const { label, value } = measurementFor(state);
-  const { typed, error } = state.measurement;
-  const drawing = !SELECTION_TOOLS.has(state.tool);
-  return (
-    <label className="measure">
-      <span className="readout-label">{label}</span>
-      <input
-        className="measure-input"
-        type="text"
-        autoComplete="off"
-        autoCapitalize="off"
-        spellCheck={false}
-        value={typed ?? value}
-        size={Math.max(14, (typed ?? value).length + 2)}
-        readOnly={!drawing}
-        data-typing={typed !== null || undefined}
-        data-error={error || undefined}
-        onFocus={(event) => event.currentTarget.select()}
-        onBlur={() => {
-          if (editor.getState().measurement.typed === '') editor.setTyped(null);
-        }}
-        onChange={(event) => editor.setTyped(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') {
-            if (tools.applyTyped()) event.currentTarget.blur();
-          } else if (event.key === 'Escape') {
-            editor.setTyped(null);
-            event.currentTarget.blur();
-          }
-        }}
-      />
-    </label>
-  );
-}
-
-interface UnitControlsProps {
-  units: UnitSettings;
-  onChange: (change: Partial<UnitSettings>) => void;
-}
-
-function UnitControls({ units, onChange }: UnitControlsProps) {
-  const imperial = units.system === 'imperial';
-  return (
-    <div className="unit-controls">
-      <div className="segmented" role="group" aria-label="Units">
-        <button type="button" aria-pressed={imperial} onClick={() => onChange({ system: 'imperial' })}>
-          Inches
-        </button>
-        <button type="button" aria-pressed={!imperial} onClick={() => onChange({ system: 'metric' })}>
-          Millimeters
-        </button>
-      </div>
-      <label className="precision">
-        <span className="precision-label">Show to</span>
-        {imperial ? (
-          <select
-            value={units.imperialPrecision}
-            onChange={(event) =>
-              onChange({ imperialPrecision: Number(event.target.value) as ImperialPrecision })
-            }
-          >
-            {IMPERIAL_PRECISIONS.map((precision) => (
-              <option key={precision} value={precision}>
-                {describeImperialPrecision(precision)}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <select
-            value={units.metricPrecision}
-            onChange={(event) =>
-              onChange({ metricPrecision: Number(event.target.value) as MetricPrecision })
-            }
-          >
-            {METRIC_PRECISIONS.map((precision) => (
-              <option key={precision} value={precision}>
-                {describeMetricPrecision(precision)}
-              </option>
-            ))}
-          </select>
-        )}
-      </label>
-    </div>
-  );
-}
-
-function HelpCard({ onClose, onAddSample }: { onClose: () => void; onAddSample: () => void }) {
-  return (
-    <aside className="help-card" aria-label="Controls">
-      <header className="help-header">
-        <h2>Controls</h2>
-        <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>
-          <CloseIcon />
-        </button>
-      </header>
-
-      <h3>Every tool</h3>
-      <dl>
-        <dt>Type a size</dt>
-        <dd>
-          Just type and press Enter. No need to click a box first. Sums work: <kbd>36 - 3/4 * 2</kbd>. Typing
-          again right after a step corrects it.
-        </dd>
-        <dt>Lock an axis</dt>
-        <dd>
-          <kbd>→</kbd> X, <kbd>←</kbd> Y, <kbd>↑</kbd> Z, <kbd>↓</kbd> free. Or hold <kbd>Shift</kbd> to keep
-          the axis you are on.
-        </dd>
-        <dt>Back out</dt>
-        <dd>
-          <kbd>Esc</kbd> cancels the step. <kbd>Ctrl</kbd> <kbd>Z</kbd> undoes, with <kbd>Shift</kbd> to redo.
-        </dd>
-      </dl>
-
-      <h3>
-        Board <kbd>B</kbd>
-      </h3>
-      <p>
-        Click a start point and draw the first edge, then sweep it out and click for the width. That makes a
-        board of the picked thickness; use Push/Pull to raise it. Type <kbd>24</kbd> for each length, or{' '}
-        <kbd>24, 12</kbd> for both at once. Sweep straight up from an end of the edge, or press{' '}
-        <kbd>↑</kbd>, to stand it up.
-      </p>
-
-      <h3>
-        Cabinet <kbd>C</kbd>
-      </h3>
-      <p>
-        Pick base, wall, or tall at the top left, then click to place one. It is held by a back corner, so
-        clicking the back corner of another cabinet sets it alongside. Type a width, or{' '}
-        <kbd>30, 34 1/2, 24</kbd> for width, height, and depth. Select a cabinet to change its size, toe kick,
-        shelves, doors and drawers, and material, or to unlock it into plain boards.
-      </p>
-
-      <h3>
-        Doors and drawers <kbd>D</kbd>
-      </h3>
-      <p>
-        A selected cabinet lists its fronts as rows from top to bottom. Pick a layout, or change each row to doors, a
-        drawer, or open, and type a height or leave it empty to share what is left. <kbd>D</kbd> hides the fronts so
-        you can see inside. They stay in the cut list.
-      </p>
-
-      <h3>
-        Pull <kbd>P</kbd>
-      </h3>
-      <p>
-        Click a face, move, click. Type a distance, or <kbd>=30</kbd> to set the full size. On a cabinet, an
-        outside face resizes the whole cabinet.
-      </p>
-
-      <h3>
-        Move <kbd>M</kbd>
-      </h3>
-      <p>
-        Click a point on a board or cabinet, then click where that point goes. <kbd>Ctrl</kbd> makes a copy. After a
-        copy, type <kbd>3x</kbd> for three in a row or <kbd>/3</kbd> to space three evenly.
-      </p>
-
-      <h3>
-        Rotate <kbd>R</kbd>
-      </h3>
-      <p>
-        Click the point to turn about, then type <kbd>90</kbd>. Or click a point to grab and swing it
-        around. Turns are in quarter turns for now.
-      </p>
-
-      <h3>
-        Tape <kbd>T</kbd>
-      </h3>
-      <p>
-        Click two points to measure. Start on an edge to pull a guide off it, then click or type its offset.
-      </p>
-
-      <h3>
-        Select <kbd>Space</kbd>
-      </h3>
-      <p>
-        Click a board, cabinet, or guide. Shift and click adds or removes. Drag a box to the right for what is inside
-        it, to the left for anything it touches. <kbd>Delete</kbd> removes the selection.
-      </p>
-
-      <h3>Board details</h3>
-      <p>
-        Select boards to name them, pick their material, set the grain, and band edges. Banded edges show
-        darker. The material and thickness for new boards are picked at the top left.
-      </p>
-
-      <h3>
-        Objects <kbd>N</kbd>
-      </h3>
-      <p>
-        Lists every group, cabinet, and board, with what sits inside each. Click a row to select it. Drag rows onto
-        another row to put them inside it, or onto the top row to take them out. A group, cabinet, or board takes
-        what is inside it along when it is moved, turned, copied, or deleted. <kbd>Ctrl</kbd> <kbd>G</kbd> groups
-        the selection, and <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>G</kbd> ungroups. Double-click a name to rename it.
-      </p>
-
-      <h3>
-        Cut list <kbd>L</kbd>
-      </h3>
-      <p>
-        Lists every board as a part, with identical parts counted together. Click a line to select its boards.
-        Type in the Part column to rename them all. Export it for a spreadsheet, or print it.
-      </p>
-
-      <h3>Files</h3>
-      <p>
-        <kbd>Ctrl</kbd> <kbd>S</kbd> saves the project to a file and <kbd>Ctrl</kbd> <kbd>O</kbd> opens one. Your
-        work is also kept in this browser as you go.
-      </p>
-
-      <h3>Getting around</h3>
-      <dl>
-        <dt>Orbit</dt>
-        <dd>
-          Drag with the middle button, or pick Orbit <kbd>O</kbd>
-        </dd>
-        <dt>Pan</dt>
-        <dd>
-          Right drag, Shift and middle drag, or pick Pan <kbd>H</kbd>
-        </dd>
-        <dt>Zoom</dt>
-        <dd>Scroll. The view zooms toward the cursor</dd>
-        <dt>Fit</dt>
-        <dd>
-          <kbd>F</kbd> brings the whole model into view
-        </dd>
-        <dt>Touch</dt>
-        <dd>One finger aims and places when it lifts. Two fingers pan and zoom.</dd>
-      </dl>
-
-      <p className="help-note">
-        Want something to look at?{' '}
-        <button type="button" className="text-button" onClick={onAddSample}>
-          Add a base cabinet
-        </button>
-      </p>
-    </aside>
   );
 }

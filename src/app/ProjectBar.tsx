@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EMPTY_DOCUMENT } from '../core/document';
 import type { Editor, EditorState } from '../core/editor';
-import { CommitField } from './Inspector';
+import { CommitField } from './fields';
 import { openProject, saveProject, type ProjectFileHandle } from './project-file';
+import { tip } from './Tooltips';
 
 /** Replacing the model: with an empty one, or with one from a file. */
 type Replacement = 'new' | 'open';
@@ -96,30 +97,37 @@ interface ProjectBarProps {
 export function ProjectBar({ editor, state, project }: ProjectBarProps) {
   return (
     <div className="projectbar">
-      <span className="project-name" data-unsaved={state.unsaved || undefined}>
+      <span className="project-name">
         <CommitField
           label="Project name"
           value={state.document.name}
           onCommit={(value) => editor.renameProject(value)}
         />
-        {state.unsaved && <span className="unsaved-dot" title="Has changes that are not saved to a file" />}
+        {state.unsaved && (
+          <span
+            className="edited-mark"
+            {...tip('Not in a file yet', { note: 'Your changes are kept in this browser. Save puts them in a file.' })}
+          >
+            Edited
+          </span>
+        )}
       </span>
-      <button type="button" className="quiet-button" title="Start a new project" onClick={() => project.request('new')}>
+      <button type="button" className="quiet-button" onClick={() => project.request('new')} {...tip('Start a new project')}>
         New
       </button>
       <button
         type="button"
         className="quiet-button"
-        title="Open a project file (Ctrl+O)"
         onClick={() => project.request('open')}
+        {...tip('Open a project file', { keys: 'Ctrl O' })}
       >
         Open
       </button>
       <button
         type="button"
         className="quiet-button"
-        title="Save the project to a file (Ctrl+S). Ctrl+Shift+S saves it under another name."
         onClick={(event) => void project.save(event.shiftKey)}
+        {...tip('Save to a file', { keys: 'Ctrl S', note: 'Add Shift to save it under another name.' })}
       >
         Save
       </button>
@@ -137,9 +145,24 @@ interface ReplaceDialogProps {
 /** Asks before a project with unsaved changes is replaced. Once it is saved, the same card offers to carry on. */
 export function ReplaceDialog({ kind, unsaved, name, project }: ReplaceDialogProps) {
   const carryOn = kind === 'new' ? 'Start a new project' : 'Open a project';
+  const { cancel } = project;
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') cancel();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [cancel]);
+
   return (
-    <div className="dialog-backdrop">
-      <div className="dialog" role="alertdialog" aria-label={carryOn}>
+    <div className="dialog-backdrop" onClick={cancel}>
+      <div
+        className="dialog"
+        role="alertdialog"
+        aria-modal="true"
+        aria-label={carryOn}
+        onClick={(event) => event.stopPropagation()}
+      >
         {unsaved ? (
           <>
             <h2>Save “{name}” first?</h2>
@@ -152,12 +175,12 @@ export function ReplaceDialog({ kind, unsaved, name, project }: ReplaceDialogPro
           </>
         )}
         <div className="form-actions">
-          <button type="button" className="quiet-button" onClick={project.cancel}>
+          <button type="button" className="quiet-button" onClick={cancel}>
             Cancel
           </button>
           {unsaved && (
             <button type="button" className="quiet-button danger" onClick={() => void project.replace(kind)}>
-              Do not save
+              Don’t save
             </button>
           )}
           {unsaved ? (
